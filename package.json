@@ -1,0 +1,32 @@
+{
+  "name": "idle-hub",
+  "version": "1.0.0",
+  "description": "Hub multi-contas e automações para PokeIdle",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.pokeidle.hub",
+    "productName": "PokeIdle Hub",
+    "files": [
+      "main.js",
+      "preload.js",
+      "render.js",
+      "automations.js",
+      "index.html",
+      "style.css"
+    ],
+    "win": {
+      "target": "portable"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.0": true
+  }
+}

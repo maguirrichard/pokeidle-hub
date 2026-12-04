@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Poké Idle Hub</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Botão flutuante para abrir o menu quando a barra lateral estiver oculta -->
+    <button
+      class="floating-sidebar-btn hidden"
+      id="btnShowSidebar"
+      title="Mostrar Menu Lateral"
+    >
+      ☰ Menu
+    </button>
+
+    <!-- BARRA LATERAL -->
+    <aside class="sidebar" id="sidebar">
+      <header class="app-header">
+        <div class="app-logo">PI</div>
+        <div class="title" style="flex: 1">HUB DE JOGOS IDLE</div>
+        <button
+          class="hide-sidebar-btn"
+          id="btnOpenHistory"
+          title="Histórico de Pokémons Qualificados"
+        >
+          📋
+        </button>
+        <button
+          class="hide-sidebar-btn"
+          id="btnHideSidebar"
+          title="Recolher Painel Lateral"
+        >
+          ◀
+        </button>
+      </header>
+
+      <!-- Seletor de Modos e Grades Rápidas -->
+      <div class="mode-switch">
+        <button
+          class="mode-btn"
+          id="btnTabsMode"
+          title="Modo Navegador (Abas no topo)"
+        >
+          Abas
+        </button>
+        <button
+          class="mode-btn"
+          id="btnLayout2"
+          title="2 Contas lado a lado (1×2)"
+        >
+          1×2
+        </button>
+        <button
+          class="mode-btn"
+          id="btnLayout3"
+          title="3 Contas (2 em cima, 1 centralizada)"
+        >
+          3 Telas
+        </button>
+        <button class="mode-btn active" id="btnLayout4" title="4 Contas (2×2)">
+          2×2
+        </button>
+      </div>
+
+      <div class="section-label">Instâncias (Clique p/ abrir/focar)</div>
+      <div class="instance-list" id="sidebarList"></div>
+    </aside>
+
+    <!-- CONTAINER DIREITO -->
+    <div class="content-wrapper">
+      <nav class="browser-tabs-bar hidden" id="browserTabsBar"></nav>
+      <main class="main-area layout-4" id="mainGrid"></main>
+    </div>
+
+    <!-- POPUP (MODAL) DE AUTOMAÇÕES POR CONTA -->
+    <div class="modal-overlay hidden" id="autoModalOverlay">
+      <div class="modal-box">
+        <div class="modal-header">
+          <span id="modalAccountTitle">Automações — Poké Idle 1</span>
+          <button class="modal-close-btn" id="btnCloseAutoModal">✕</button>
+        </div>
+
+        <div class="modal-body" style="max-height: 82vh; overflow-y: auto">
+          <!-- Bloco 0: Radar de Melhor Hunt (Sugestão Inteligente) -->
+          <div class="auto-panel radar-panel" id="huntRadarPanel">
+            <div
+              style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+              "
+            >
+              <div class="section-label" style="color: #34d399">
+                🧭 Radar de Melhor Hunt
+              </div>
+              <select
+                id="modal-hunt-order"
+                style="
+                  background: #0b1116;
+                  border: 1px solid #334155;
+                  color: #f8fafc;
+                  padding: 3px 6px;
+                  border-radius: 5px;
+                  font-size: 11px;
+                "
+              >
+                <option value="xp">Foco: XP / hora</option>
+                <option value="ouro">Foco: Ouro / hora</option>
+              </select>
+            </div>
+            <div
+              id="huntRadarStatus"
+              style="font-size: 12px; color: #cbd5e1; line-height: 1.4"
+            >
+              Analisando hunts disponíveis...
+            </div>
+            <div
+              id="huntRadarActions"
+              class="auto-row hidden"
+              style="margin-top: 4px"
+            >
+              <button
+                id="btnGoSuggestedHunt"
+                class="auto-toggle-btn"
+                style="flex: 2; background: #10b981; color: #052e16"
+              >
+                🚀 Ir para Hunt
+              </button>
+              <button
+                id="btnIgnoreSuggestedHunt"
+                class="auto-toggle-btn"
+                style="flex: 1; background: #334155; color: #e2e8f0"
+              >
+                Ignorar
+              </button>
+            </div>
+          </div>
+
+          <!-- Bloco 1: Pokébolas -->
+          <div class="auto-panel">
+            <div class="section-label">Auto-Compra Pokébolas</div>
+            <label class="auto-field">
+              <span>Tipo de Bola:</span>
+              <select id="modal-ball-type">
+                <option value="b4">Ultra Ball</option>
+                <option value="b3">Super Ball</option>
+                <option value="b2">Great Ball</option>
+                <option value="b1">Poke Ball</option>
+              </select>
+            </label>
+            <div class="auto-row">
+              <label class="auto-field">
+                <span>Se menor que:</span>
+                <input type="number" id="modal-ball-min" value="50" min="1" />
+              </label>
+              <label class="auto-field">
+                <span>Comprar qtd:</span>
+                <input type="number" id="modal-ball-buy" value="500" min="1" />
+              </label>
+            </div>
+            <button class="auto-toggle-btn" id="btnToggleBallAuto">
+              ▶ Ativar Auto-Pokébola
+            </button>
+            <div class="auto-status" id="autoBallStatus">
+              Status: Desativado
+            </div>
+          </div>
+
+          <!-- Bloco 2: Poções -->
+          <div class="auto-panel">
+            <div class="section-label">Auto-Poção (Por HP)</div>
+            <div class="auto-row">
+              <label class="auto-field">
+                <span>Se menor que:</span>
+                <input type="number" id="modal-pot-min" value="30" min="1" />
+              </label>
+              <label class="auto-field">
+                <span>Comprar qtd:</span>
+                <input type="number" id="modal-pot-buy" value="200" min="1" />
+              </label>
+            </div>
+            <button class="auto-toggle-btn" id="btnTogglePotAuto">
+              ▶ Ativar Auto-Poção
+            </button>
+            <div class="auto-status" id="autoPotStatus">Status: Desativado</div>
+          </div>
+
+          <!-- Bloco 3: Triagem Inteligente de Capturas -->
+          <!-- Bloco 3: Triagem Inteligente de Capturas -->
+          <div class="auto-panel">
+            <div class="section-label">
+              Triagem de Capturas (PVP / PVE / XP)
+            </div>
+            <p class="subtitle">
+              Analisa IVs + Evolução Final: envia PVP/PVE para a Coleção e
+              mantém Nota 3,5+ para sacrifício.
+            </p>
+            <label
+              style="
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12px;
+                color: #fca5a5;
+                cursor: pointer;
+                margin: 4px 0;
+              "
+            >
+              <input type="checkbox" id="modal-auto-sell-trash" />
+              <span>Auto-vender Lixo (&lt; 3,5 e não-Shiny)</span>
+            </label>
+            <button class="auto-toggle-btn" id="btnToggleCaptureAuto">
+              ▶ Ativar Triagem de Capturas
+            </button>
+            <div class="auto-status" id="autoCaptureStatus">
+              Status: Desativado
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- POPUP (MODAL) DE HISTÓRICO DE POKÉMONS QUALIFICADOS -->
+    <div class="modal-overlay hidden" id="historyModalOverlay">
+      <div class="modal-box" style="width: 540px">
+        <div class="modal-header">
+          <span>📋 Pokémons Qualificados (Salvos)</span>
+          <div style="display: flex; gap: 6px">
+            <button
+              class="modal-close-btn"
+              id="btnClearHistory"
+              style="width: auto; padding: 0 8px"
+              title="Limpar histórico"
+            >
+              Limpar
+            </button>
+            <button class="modal-close-btn" id="btnCloseHistoryModal">✕</button>
+          </div>
+        </div>
+
+        <div class="modal-body" style="max-height: 70vh; overflow-y: auto">
+          <div class="history-filters">
+            <button class="mode-btn active" data-filter="ALL">Todos</button>
+            <button class="mode-btn" data-filter="PVP">🏆 PVP</button>
+            <button class="mode-btn" data-filter="PVE">⚔️ PVE</button>
+            <button class="mode-btn" data-filter="SACRIFICIO">
+              🧪 Sacrifício
+            </button>
+          </div>
+          <div id="historyListContainer" class="history-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <script src="render.js"></script>
+    <script src="automations.js"></script>
+  </body>
+</html>
