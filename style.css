@@ -646,3 +646,71 @@ webview {
   border: 1px solid #f59e0b;
   color: #fcd34d;
 }
+
+/* ==========================================================================
+   10. TABELA DE RANKING DE HUNTS (/HUNT)
+   ========================================================================== */
+.hunt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.hunt-table th {
+  text-align: left;
+  padding: 8px 6px;
+  color: #94a3b8;
+  border-bottom: 1px solid #334155;
+  font-weight: 600;
+}
+
+.hunt-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid #1e293b;
+  color: #e2e8f0;
+}
+
+.hunt-table tr:hover td {
+  background: #1e293b;
+}
+
+.hunt-table tr.current-hunt-row td {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.risk-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 11px;
+}
+.risk-safe {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+.risk-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+.risk-danger {
+  background: rgba(239, 68, 68, 0.25);
+  color: #f87171;
+}
+
+.btn-go-hunt-row {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-go-hunt-row:hover {
+  background: #1d4ed8;
+}
+.btn-go-hunt-row.active-here {
+  background: #059669;
+  cursor: default;
+}

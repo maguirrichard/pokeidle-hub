@@ -1,6 +1,5 @@
 const { webFrame } = require("electron");
 
-// Código injetado diretamente no contexto MAIN da página (pokeidle.io) antes do WebSocket abrir
 const INJECTED_SCRIPT = `
 (function(root) {
   'use strict';
@@ -50,7 +49,7 @@ const INJECTED_SCRIPT = `
     }
   }
 
-  // 2. Controle de mobs vivos no campo (para troca segura de hunt)
+  // 2. Controle de mobs vivos no campo
   const naoSelvagem = (m) => m.bn || m.ti !== undefined || m.cura || m.tm || m.depot || m.tr;
   function atualizarCampo(m) {
     for (const x of m?.mobs ?? []) {
@@ -106,14 +105,14 @@ const INJECTED_SCRIPT = `
   for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) WebSocketHub[k] = OriginalWS[k];
   root.WebSocket = WebSocketHub;
 
-  // 4. Envio seguro de comandos com rate-limit (máx 55/hora, intervalo mín 3s)
+  // 4. Envio seguro de comandos com rate-limit (máx 180/hora, intervalo mín 1.2s)
   Hub.enviar = function(payload) {
     const ws = Hub.socket;
     if (!ws || ws.readyState !== OriginalWS.OPEN) return false;
     const agora = Date.now();
     while (Hub.enviados.length && agora - Hub.enviados[0] > 3600000) Hub.enviados.shift();
-    if (Hub.enviados.length >= 55) return false;
-    if (Hub.enviados.length && agora - Hub.enviados[Hub.enviados.length - 1] < 3000) return false;
+    if (Hub.enviados.length >= 180) return false;
+    if (Hub.enviados.length && agora - Hub.enviados[Hub.enviados.length - 1] < 1200) return false;
     ws.send(JSON.stringify(payload));
     Hub.enviados.push(agora);
     return true;
@@ -192,8 +191,7 @@ const INJECTED_SCRIPT = `
     })().catch((err) => { promessaJogo = null; console.error('[Hub] Falha em carregarJogo:', err); throw err; });
     return promessaJogo;
   };
-
-  // 6. Simulador de Melhor Hunt (baseado no engine.js)
+  // 6. Simulador Completo de Hunts (XP/h, Ouro/h, Abates/h, TTK e Risco %)
   Hub.avaliarHunts = async function(ordem = 'xp') {
     if (!Hub.welcome || !Hub.eu) return null;
     const jogo = await Hub.carregarJogo();
@@ -207,6 +205,7 @@ const INJECTED_SCRIPT = `
     const tiposPk = pk.tipos?.length ? pk.tipos : [esp.type1, esp.type2].filter(Boolean);
     const tabela = Hub.welcome.tabelaTipos ?? {};
     const fatorHunt = Hub.welcome.ampliacaoHunt ?? 1.5;
+    const multDanoSelvagem = Hub.welcome.multDanoSelvagem ?? 1.8;
     const ef = (atq, d1, d2) => {
       const v = jogo.mod.analyser.efetividade(atq, d1, d2 ?? null, tabela);
       return v === 0 || v === 1 ? v : v > 1 ? 1 + (v - 1) * fatorHunt : v / fatorHunt;
@@ -222,6 +221,7 @@ const INJECTED_SCRIPT = `
     }
 
     const temAoe = pk.tmAoe === true || pk.tmAoe === 'true' || pk.tmAoe === 1;
+    const hpPk = pk.maxHp ?? Math.max(24, Math.round(pk.stats.hp * 12));
     const nivelTr = Number(eu.level) || 1;
     const resultados = [];
 
@@ -235,26 +235,42 @@ const INJECTED_SCRIPT = `
       const totalPontos = especiesHunt.reduce((s, e) => s + e.pontos, 0);
       if (!totalPontos) continue;
 
-      let ttkTotal = 0, xpKill = 0, ouroKill = 0, lootKill = 0, inviavel = false;
+      let ttkTotal = 0, xpKill = 0, ouroKill = 0, lootKill = 0, hitMedioTotal = 0, hitMaxPior = 0, inviavel = false;
       const gapS = Math.max(400, 900 - (pk.ivs?.speed || 1) * 10) / 1000;
 
       for (const { esp: alvo, pontos } of especiesHunt) {
         const w = pontos / totalPontos;
         const tiposAlvo = [alvo.type1, alvo.type2].filter(Boolean);
-        const def = ((alvo.baseDef ?? 0) + 32) * nivel / 100;
-        const spDef = ((alvo.baseSpDef ?? 0) + 32) * nivel / 100;
+        const atkS = ((alvo.baseAtk ?? 0) + 32) * nivel / 100;
+        const defS = ((alvo.baseDef ?? 0) + 32) * nivel / 100;
+        const spAtkS = ((alvo.baseSpAtk ?? 0) + 32) * nivel / 100;
+        const spDefS = ((alvo.baseSpDef ?? 0) + 32) * nivel / 100;
         const hpAlvo = Math.max(24, Math.round((((alvo.baseHp ?? 0) + 32) * nivel / 100) * 12)) * (Hub.welcome.multHpSelvagem ?? 5);
 
         let melhorDps = 0;
         for (const g of golpesPk) {
           const fisico = g.category !== 'SPECIAL';
-          const d = (((2 * pk.level / 5 + 2) * Math.max(15, g.power) * Math.max(1, fisico ? pk.stats.atk : pk.stats.spAtk) / Math.max(1, fisico ? def : spDef)) / 50 + 2)
+          const d = (((2 * pk.level / 5 + 2) * Math.max(15, g.power) * Math.max(1, fisico ? pk.stats.atk : pk.stats.spAtk) / Math.max(1, fisico ? defS : spDefS)) / 50 + 2)
             * (tiposPk.includes(g.type) ? 1.5 : 1) * ef(g.type, tiposAlvo[0], tiposAlvo[1]) * 0.925;
           const dps = d / Math.max(gapS, g.cooldownMs / 1000);
           if (dps > melhorDps) melhorDps = dps;
         }
         if (melhorDps <= 0) { inviavel = true; break; }
         ttkTotal += w * (hpAlvo / melhorDps);
+
+        const golpesAlvo = (alvo.attacks ?? []).filter(a => (a.learnLevel ?? 1) <= nivel);
+        const danosAlvo = golpesAlvo.map(a => {
+          const fisico = a.category !== 'SPECIAL';
+          return (((2 * nivel / 5 + 2) * Math.max(15, a.power) * Math.max(1, fisico ? atkS : spAtkS) / Math.max(1, fisico ? pk.stats.def : pk.stats.spDef)) / 50 + 2)
+            * (tiposAlvo.includes(a.type) ? 1.5 : 1) * ef(a.type, tiposPk[0], tiposPk[1]) * 0.925;
+        });
+        const invAlvo = (((2 * nivel / 5 + 2) * 30 * Math.max(1, atkS) / Math.max(1, pk.stats.def)) / 50 + 2)
+          * ef(tiposAlvo[0], tiposPk[0], tiposPk[1]) * 0.925;
+        const mediaAlvo = danosAlvo.length ? (danosAlvo.reduce((s, x) => s + x, 0) / danosAlvo.length) * 0.92 + invAlvo * 0.08 : invAlvo;
+        const maxAlvo = (Math.max(invAlvo, ...danosAlvo) / 0.925) * multDanoSelvagem;
+
+        hitMedioTotal += w * (mediaAlvo * multDanoSelvagem);
+        hitMaxPior = Math.max(hitMaxPior, maxAlvo);
 
         xpKill += w * jogo.mod.recompensa.xpPorDerrota(h, nivel, alvo);
         ouroKill += w * jogo.mod.recompensa.ouroPorDerrotaHunt(h, nivel, alvo);
@@ -268,14 +284,20 @@ const INJECTED_SCRIPT = `
       const nSpawns = Math.max(1, Math.min(16, Math.round(totalPontos)));
       const cicloS = Math.max(ttkTotal + 1.0, 1.8);
       let kph = Math.min(3600 / cicloS, nSpawns * 3600 / (nSpawns * (cicloS + 1.6) + 2.8));
+      let engajados = 1;
+
       if (temAoe) {
         const kAoe = Math.min(nSpawns * 3600 / (15 * 1.9 + 2.8), 3600 * 15 / Math.max(ttkTotal, 1.8));
         if (kAoe > kph) kph = kAoe;
+        engajados = Math.min(15, 1 + (kph * ttkTotal) / 3600);
       }
       if (nivel > 150) {
         const sinnoh = h.regiao === 'sinnoh' || String(h.slug).endsWith('_sinnoh');
         kph = Math.min(kph, nSpawns * 3600 / (sinnoh ? 30 : 65));
       }
+
+      const hitPior = hitMaxPior + (engajados - 1) * hitMedioTotal;
+      const riscoPct = Math.round((hitPior / hpPk) * 100);
 
       resultados.push({
         slug: h.slug,
@@ -284,16 +306,24 @@ const INJECTED_SCRIPT = `
         regiao: h.regiao ?? h.area ?? '',
         xpH: Math.round(kph * xpKill),
         ouroH: Math.round(kph * (ouroKill + lootKill)),
-        kph: Math.round(kph)
+        kph: Math.round(kph),
+        ttk: Number(ttkTotal.toFixed(1)),
+        riscoPct,
+        umHit: riscoPct >= 100
       });
     }
 
-    resultados.sort((a, b) => (ordem === 'ouro' ? b.ouroH - a.ouroH : b.xpH - a.xpH));
+    resultados.sort((a, b) => {
+      if (ordem === 'ouro') return b.ouroH - a.ouroH;
+      if (ordem === 'abates') return b.kph - a.kph;
+      return b.xpH - a.xpH;
+    });
+
     const atualObj = resultados.find(r => r.slug === Hub.huntAtual) || null;
-    return { atualSlug: Hub.huntAtual, atual: atualObj, melhor: resultados[0] || null, top5: resultados.slice(0, 5) };
+    return { atualSlug: Hub.huntAtual, atual: atualObj, topList: resultados.slice(0, 12) };
   };
 
-  // 7. Troca segura de hunt (aguarda fim da onda ou trava de 3s)
+  // 7. Troca segura de hunt
   Hub.irParaHunt = function(slug) {
     if (!Hub.eu || !slug) return { ok: false, motivo: 'sem_estado' };
     if (Hub.eu.huntSlug === slug) return { ok: true, jaEstava: true };
@@ -314,6 +344,55 @@ const INJECTED_SCRIPT = `
 
     const enviado = Hub.enviar({ t: 'hunt.select', slug });
     return { ok: enviado, motivo: enviado ? 'enviado' : 'rate_limit' };
+  };
+
+  // 8. Projeção de Evolução Final Natural (ignora formas Mega)
+  Hub.avaliarEvolucaoNatural = async function(pk) {
+    const jogo = await Hub.carregarJogo();
+    const espInicial = jogo?.especies?.get(pk.speciesId);
+    if (!espInicial) {
+      return { finalName: pk.nome, finalNote: Number(pk.nota) || 0, refEsp: {} };
+    }
+
+    const bstOf = (e) =>
+      (Number(e.baseHp) || 0) +
+      (Number(e.baseAtk) || 0) +
+      (Number(e.baseDef) || 0) +
+      (Number(e.baseSpAtk) || 0) +
+      (Number(e.baseSpDef) || 0) +
+      (Number(e.baseSpeed) || 0);
+
+    let finalEsp = espInicial;
+    const visited = new Set();
+
+    while (finalEsp && Array.isArray(finalEsp.evolutions) && finalEsp.evolutions.length > 0 && !visited.has(finalEsp.pokeId)) {
+      visited.add(finalEsp.pokeId);
+      const naturalEvo = finalEsp.evolutions.find((ev) => {
+        if (ev.isMega || ev.mega || ev.tipo === 'mega') return false;
+        const nextId = String(ev.toSpeciesId ?? ev.pokeId ?? '').toLowerCase();
+        if (nextId.includes('mega')) return false;
+        const cand = jogo.especies.get(ev.toSpeciesId ?? ev.pokeId);
+        return cand && !cand.isMega && !String(cand.name || '').toLowerCase().startsWith('mega ');
+      });
+
+      if (!naturalEvo) break;
+      const nextEsp = jogo.especies.get(naturalEvo.toSpeciesId ?? naturalEvo.pokeId);
+      if (!nextEsp) break;
+      finalEsp = nextEsp;
+    }
+
+    const notaAtual = Number(pk.nota) || 0;
+    const bstInicial = bstOf(espInicial);
+    const bstFinal = bstOf(finalEsp);
+    const notaProjetada = bstInicial > 0 && bstFinal > bstInicial
+      ? Number((notaAtual * (bstFinal / bstInicial)).toFixed(3))
+      : notaAtual;
+
+    return {
+      finalName: finalEsp.name || pk.nome,
+      finalNote: Math.max(notaAtual, notaProjetada),
+      refEsp: finalEsp
+    };
   };
 })(globalThis);
 `;

@@ -6,7 +6,6 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <!-- Botão flutuante para abrir o menu quando a barra lateral estiver oculta -->
     <button
       class="floating-sidebar-btn hidden"
       id="btnShowSidebar"
@@ -22,13 +21,6 @@
         <div class="title" style="flex: 1">HUB DE JOGOS IDLE</div>
         <button
           class="hide-sidebar-btn"
-          id="btnOpenHistory"
-          title="Histórico de Pokémons Qualificados"
-        >
-          📋
-        </button>
-        <button
-          class="hide-sidebar-btn"
           id="btnHideSidebar"
           title="Recolher Painel Lateral"
         >
@@ -36,7 +28,6 @@
         </button>
       </header>
 
-      <!-- Seletor de Modos e Grades Rápidas -->
       <div class="mode-switch">
         <button
           class="mode-btn"
@@ -74,7 +65,50 @@
       <main class="main-area layout-4" id="mainGrid"></main>
     </div>
 
-    <!-- POPUP (MODAL) DE AUTOMAÇÕES POR CONTA -->
+    <!-- MODAL 1: RANKING DE HUNTS (BOTÃO 🧭 HUNT) -->
+    <div class="modal-overlay hidden" id="huntModalOverlay">
+      <div class="modal-box" style="width: 680px; max-width: 95vw">
+        <div class="modal-header">
+          <span id="huntModalTitle">🧭 Onde Caçar? — Poké Idle 1</span>
+          <button class="modal-close-btn" id="btnCloseHuntModal">✕</button>
+        </div>
+
+        <div class="modal-body" style="max-height: 78vh; overflow-y: auto">
+          <div
+            style="
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              gap: 8px;
+              flex-wrap: wrap;
+            "
+          >
+            <div
+              class="history-filters"
+              id="huntSortTabs"
+              style="margin-bottom: 0"
+            >
+              <button class="mode-btn active" data-sort="xp">
+                ⚡ XP / hora
+              </button>
+              <button class="mode-btn" data-sort="ouro">💰 Ouro / hora</button>
+              <button class="mode-btn" data-sort="abates">
+                ⚔️ Abates / hora
+              </button>
+            </div>
+            <span
+              id="huntModalCurrentInfo"
+              style="font-size: 12px; color: #94a3b8"
+              >Carregando...</span
+            >
+          </div>
+
+          <div id="huntTableContainer" style="margin-top: 8px"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL 2: AUTOMAÇÕES POR CONTA (BOTÃO 🤖 AUTO) -->
     <div class="modal-overlay hidden" id="autoModalOverlay">
       <div class="modal-box">
         <div class="modal-header">
@@ -83,58 +117,35 @@
         </div>
 
         <div class="modal-body" style="max-height: 82vh; overflow-y: auto">
-          <!-- Bloco 0: Radar de Melhor Hunt (Sugestão Inteligente) -->
-          <div class="auto-panel radar-panel" id="huntRadarPanel">
-            <div
-              style="
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-              "
-            >
-              <div class="section-label" style="color: #34d399">
-                🧭 Radar de Melhor Hunt
-              </div>
-              <select
-                id="modal-hunt-order"
-                style="
-                  background: #0b1116;
-                  border: 1px solid #334155;
-                  color: #f8fafc;
-                  padding: 3px 6px;
-                  border-radius: 5px;
-                  font-size: 11px;
-                "
-              >
-                <option value="xp">Foco: XP / hora</option>
-                <option value="ouro">Foco: Ouro / hora</option>
-              </select>
+          <!-- Bloco 0: Auto-Hunt Inteligente -->
+          <div class="auto-panel radar-panel" id="autoHuntPanel">
+            <div class="section-label" style="color: #34d399">
+              🧭 Auto-Hunt Inteligente
             </div>
-            <div
-              id="huntRadarStatus"
-              style="font-size: 12px; color: #cbd5e1; line-height: 1.4"
-            >
-              Analisando hunts disponíveis...
+            <div class="auto-row">
+              <label class="auto-field">
+                <span>Prioridade:</span>
+                <select id="modal-hunt-order">
+                  <option value="xp">Melhor XP / hora</option>
+                  <option value="ouro">Melhor Ouro / hora</option>
+                  <option value="abates">Mais Abates / hora</option>
+                </select>
+              </label>
+              <label class="auto-field">
+                <span>Risco Máximo:</span>
+                <select id="modal-hunt-max-risk">
+                  <option value="25">🛡️ Seguro (≤ 25%)</option>
+                  <option value="50">⚖️ Moderado (≤ 50%)</option>
+                  <option value="85">🔥 Arriscado (≤ 85%)</option>
+                  <option value="999">💀 Sem Limite (HK)</option>
+                </select>
+              </label>
             </div>
-            <div
-              id="huntRadarActions"
-              class="auto-row hidden"
-              style="margin-top: 4px"
-            >
-              <button
-                id="btnGoSuggestedHunt"
-                class="auto-toggle-btn"
-                style="flex: 2; background: #10b981; color: #052e16"
-              >
-                🚀 Ir para Hunt
-              </button>
-              <button
-                id="btnIgnoreSuggestedHunt"
-                class="auto-toggle-btn"
-                style="flex: 1; background: #334155; color: #e2e8f0"
-              >
-                Ignorar
-              </button>
+            <button class="auto-toggle-btn" id="btnToggleAutoHunt">
+              ▶ Ativar Auto-Hunt
+            </button>
+            <div class="auto-status" id="autoHuntStatus">
+              Status: Desativado
             </div>
           </div>
 
@@ -188,14 +199,13 @@
           </div>
 
           <!-- Bloco 3: Triagem Inteligente de Capturas -->
-          <!-- Bloco 3: Triagem Inteligente de Capturas -->
           <div class="auto-panel">
             <div class="section-label">
               Triagem de Capturas (PVP / PVE / XP)
             </div>
             <p class="subtitle">
-              Analisa IVs + Evolução Final: envia PVP/PVE para a Coleção e
-              mantém Nota 3,5+ para sacrifício.
+              Analisa IVs + Evolução Final Natural (sem Mega): envia PVP/PVE
+              para a Coleção e mantém Nota 3,5+ para sacrifício.
             </p>
             <label
               style="
@@ -222,17 +232,19 @@
       </div>
     </div>
 
-    <!-- POPUP (MODAL) DE HISTÓRICO DE POKÉMONS QUALIFICADOS -->
+    <!-- MODAL 3: HISTÓRICO DE POKÉMONS QUALIFICADOS POR CONTA (BOTÃO 📋) -->
     <div class="modal-overlay hidden" id="historyModalOverlay">
       <div class="modal-box" style="width: 540px">
         <div class="modal-header">
-          <span>📋 Pokémons Qualificados (Salvos)</span>
+          <span id="historyModalTitle"
+            >📋 Pokémons Qualificados — Poké Idle 1</span
+          >
           <div style="display: flex; gap: 6px">
             <button
               class="modal-close-btn"
               id="btnClearHistory"
               style="width: auto; padding: 0 8px"
-              title="Limpar histórico"
+              title="Limpar histórico desta conta"
             >
               Limpar
             </button>

@@ -159,6 +159,7 @@ function createGameSlot(index) {
         <span>Poké Idle ${index}</span>
       </div>
       <div class="slot-actions">
+        <button id="hist-btn-${index}" title="Pokémons Qualificados desta conta">📋</button>
         <button id="hunt-btn-${index}" title="Radar de Melhor Hunt">🧭 Hunt</button>
         <button id="auto-btn-${index}" title="Automações desta conta">🤖 Auto</button>
         <button id="zoom-out-${index}" title="Diminuir Zoom">➖</button>
@@ -184,6 +185,9 @@ function createGameSlot(index) {
   });
 
   // Vincula os eventos de clique de cada botão da barra superior do slot
+  document
+    .getElementById(`hist-btn-${index}`)
+    .addEventListener("click", () => openHistoryModal(index));
   document
     .getElementById(`auto-btn-${index}`)
     .addEventListener("click", () => openAutoModal(index));

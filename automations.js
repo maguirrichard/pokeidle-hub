@@ -5,11 +5,15 @@ const BALL_ID_MAP = {
   b4: { id: 4, name: "Ultra Ball" },
 };
 
-const STORAGE_KEY_AUTOS = "pokeidle_hub_auto_configs_v2";
+const STORAGE_KEY_AUTOS = "pokeidle_hub_auto_configs_v3";
 
 function createDefaultAccountConfig() {
   return {
     busy: false,
+    autoHuntActive: false,
+    huntOrder: "xp", // 'xp' | 'ouro' | 'abates'
+    huntMaxRisk: 50, // 25 | 50 | 85 | 999
+    autoHuntStatusText: "Status: Desativado",
     ballActive: false,
     ballType: "b4",
     ballMin: 50,
@@ -22,7 +26,6 @@ function createDefaultAccountConfig() {
     captureActive: false,
     autoSellTrash: false,
     captureStatusText: "Status: Desativado",
-    huntOrder: "xp",
   };
 }
 
@@ -40,6 +43,8 @@ function loadAutoConfigs() {
       for (let i = 1; i <= 4; i++) {
         if (saved[i]) {
           base[i] = { ...base[i], ...saved[i], busy: false };
+          if (base[i].autoHuntActive)
+            base[i].autoHuntStatusText = "Monitorando melhor hunt...";
           if (base[i].ballActive)
             base[i].ballStatusText = "Monitorando via Socket...";
           if (base[i].potActive)
@@ -61,34 +66,6 @@ function saveAutoConfigs() {
 
 const accountAutos = loadAutoConfigs();
 
-// Estado em memória do Radar de Hunt por conta
-const huntRadarState = {
-  1: {
-    suggestion: null,
-    currentHunt: null,
-    ignoredSlugs: new Set(),
-    statusText: "Analisando hunts...",
-  },
-  2: {
-    suggestion: null,
-    currentHunt: null,
-    ignoredSlugs: new Set(),
-    statusText: "Analisando hunts...",
-  },
-  3: {
-    suggestion: null,
-    currentHunt: null,
-    ignoredSlugs: new Set(),
-    statusText: "Analisando hunts...",
-  },
-  4: {
-    suggestion: null,
-    currentHunt: null,
-    ignoredSlugs: new Set(),
-    statusText: "Analisando hunts...",
-  },
-};
-
 const evaluatedPokemonIds = {
   1: new Set(),
   2: new Set(),
@@ -96,27 +73,30 @@ const evaluatedPokemonIds = {
   4: new Set(),
 };
 
-const initializedCaptureSlots = new Set();
-
 let qualifiedHistory = JSON.parse(
   localStorage.getItem("pokeidle_qualified_history") || "[]",
 );
 let currentHistoryFilter = "ALL";
 let currentModalSlot = 1;
+let currentHuntModalSlot = 1;
+let currentHuntTableSort = "xp";
 
-// Referências do DOM
+// --- REFERÊNCIAS DO MODAL DE RANKING DE HUNTS (🧭 HUNT) ---
+const huntModalOverlay = document.getElementById("huntModalOverlay");
+const huntModalTitle = document.getElementById("huntModalTitle");
+const btnCloseHuntModal = document.getElementById("btnCloseHuntModal");
+const huntModalCurrentInfo = document.getElementById("huntModalCurrentInfo");
+const huntTableContainer = document.getElementById("huntTableContainer");
+
+// --- REFERÊNCIAS DO MODAL DE AUTOMAÇÕES (🤖 AUTO) ---
 const autoModalOverlay = document.getElementById("autoModalOverlay");
 const modalAccountTitle = document.getElementById("modalAccountTitle");
 const btnCloseAutoModal = document.getElementById("btnCloseAutoModal");
 
-const huntRadarPanel = document.getElementById("huntRadarPanel");
 const modalHuntOrder = document.getElementById("modal-hunt-order");
-const huntRadarStatus = document.getElementById("huntRadarStatus");
-const huntRadarActions = document.getElementById("huntRadarActions");
-const btnGoSuggestedHunt = document.getElementById("btnGoSuggestedHunt");
-const btnIgnoreSuggestedHunt = document.getElementById(
-  "btnIgnoreSuggestedHunt",
-);
+const modalHuntMaxRisk = document.getElementById("modal-hunt-max-risk");
+const btnToggleAutoHunt = document.getElementById("btnToggleAutoHunt");
+const autoHuntStatus = document.getElementById("autoHuntStatus");
 
 const modalBallType = document.getElementById("modal-ball-type");
 const modalBallMin = document.getElementById("modal-ball-min");
@@ -133,8 +113,8 @@ const modalAutoSellTrash = document.getElementById("modal-auto-sell-trash");
 const btnToggleCaptureAuto = document.getElementById("btnToggleCaptureAuto");
 const autoCaptureStatus = document.getElementById("autoCaptureStatus");
 
+// --- REFERÊNCIAS DO MODAL DE HISTÓRICO (📋) ---
 const historyModalOverlay = document.getElementById("historyModalOverlay");
-const btnOpenHistory = document.getElementById("btnOpenHistory");
 const btnCloseHistoryModal = document.getElementById("btnCloseHistoryModal");
 const btnClearHistory = document.getElementById("btnClearHistory");
 const historyListContainer = document.getElementById("historyListContainer");
@@ -142,12 +122,157 @@ const historyListContainer = document.getElementById("historyListContainer");
 const formatNum = (n) =>
   new Intl.NumberFormat("pt-BR").format(Math.round(Number(n) || 0));
 
+// --- FUNÇÕES DO MODAL DE RANKING DE HUNTS (🧭 HUNT) ---
+function handleTopHuntButtonClick(slot) {
+  currentHuntModalSlot = slot;
+  currentHuntTableSort = accountAutos[slot]?.huntOrder || "xp";
+  huntModalTitle.innerText = `🧭 Onde Caçar? — Poké Idle ${slot}`;
+
+  document.querySelectorAll("#huntSortTabs button").forEach((btn) => {
+    btn.classList.toggle(
+      "active",
+      btn.getAttribute("data-sort") === currentHuntTableSort,
+    );
+  });
+
+  huntModalOverlay.classList.remove("hidden");
+  renderHuntModalTable();
+}
+
+btnCloseHuntModal.addEventListener("click", () =>
+  huntModalOverlay.classList.add("hidden"),
+);
+huntModalOverlay.addEventListener("click", (e) => {
+  if (e.target === huntModalOverlay) huntModalOverlay.classList.add("hidden");
+});
+
+document.querySelectorAll("#huntSortTabs button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document
+      .querySelectorAll("#huntSortTabs button")
+      .forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentHuntTableSort = btn.getAttribute("data-sort");
+    renderHuntModalTable();
+  });
+});
+
+async function renderHuntModalTable() {
+  const slot = currentHuntModalSlot;
+  const webview = document.getElementById(`wv-${slot}`);
+  if (!webview || webview.src === "about:blank") {
+    huntTableContainer.innerHTML =
+      '<div class="subtitle" style="padding:16px;text-align:center;">Instância fechada.</div>';
+    return;
+  }
+
+  huntTableContainer.innerHTML =
+    '<div class="subtitle" style="padding:16px;text-align:center;">Simulando hunts para o Pokémon ativo...</div>';
+
+  try {
+    const data = await webview.executeJavaScript(`
+      window.__pokeidleHub ? window.__pokeidleHub.avaliarHunts(${JSON.stringify(currentHuntTableSort)}) : null
+    `);
+
+    if (!data || !data.topList || data.topList.length === 0) {
+      huntModalCurrentInfo.innerText = "Aguardando dados do jogo...";
+      huntTableContainer.innerHTML =
+        '<div class="subtitle" style="padding:16px;text-align:center;">Entre no jogo com um Pokémon ativo para calcular.</div>';
+      return;
+    }
+
+    huntModalCurrentInfo.innerHTML = data.atual
+      ? `Atual: <b style="color:#34d399;">${data.atual.nome}</b> (Nv ${data.atual.nivel})`
+      : "Fora de hunt";
+
+    const rowsHtml = data.topList
+      .map((h) => {
+        const isCurrent = h.slug === data.atualSlug;
+        let riskClass = "risk-safe";
+        let riskLabel = `${h.riscoPct}%`;
+        if (h.umHit || h.riscoPct >= 100) {
+          riskClass = "risk-danger";
+          riskLabel = `💀 HK (${h.riscoPct}%)`;
+        } else if (h.riscoPct > 50) {
+          riskClass = "risk-danger";
+        } else if (h.riscoPct > 25) {
+          riskClass = "risk-warn";
+        }
+
+        return `
+        <tr class="${isCurrent ? "current-hunt-row" : ""}">
+          <td><b>${h.nome}</b> <span style="color:#94a3b8;font-size:11px;">(Nv ${h.nivel})</span></td>
+          <td><b>${formatNum(h.xpH)}</b></td>
+          <td>${formatNum(h.kph)}/h</td>
+          <td>${h.ttk}s</td>
+          <td><span class="risk-badge ${riskClass}">${riskLabel}</span></td>
+          <td>${formatNum(h.ouroH)}</td>
+          <td style="text-align:right;">
+            <button class="btn-go-hunt-row ${isCurrent ? "active-here" : ""}" data-slug="${h.slug}" data-nome="${h.nome}" ${isCurrent ? "disabled" : ""}>
+              ${isCurrent ? "Aqui" : "Ir"}
+            </button>
+          </td>
+        </tr>
+      `;
+      })
+      .join("");
+
+    huntTableContainer.innerHTML = `
+      <table class="hunt-table">
+        <thead>
+          <tr>
+            <th>Hunt</th>
+            <th>XP/h</th>
+            <th>Abates</th>
+            <th>Mata em</th>
+            <th>Risco</th>
+            <th>Ouro/h</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+
+    huntTableContainer
+      .querySelectorAll(".btn-go-hunt-row:not([disabled])")
+      .forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const slug = btn.getAttribute("data-slug");
+          const nome = btn.getAttribute("data-nome");
+          btn.innerText = "...";
+          const res = await webview.executeJavaScript(`
+          window.__pokeidleHub ? window.__pokeidleHub.irParaHunt(${JSON.stringify(slug)}) : { ok: false, motivo: 'no_hub' }
+        `);
+          if (res?.ok) {
+            huntModalCurrentInfo.innerHTML = `✅ Indo para <b style="color:#34d399;">${nome}</b>!`;
+            setTimeout(renderHuntModalTable, 1200);
+          } else {
+            const motivos = {
+              em_combate: "Aguarde fim da onda ou 3s sem dano!",
+              cooldown_entrada: "Aguarde 12s após entrar na hunt!",
+              local_bloqueado: "Saia do Centro/Casa/Safari primeiro!",
+              rate_limit: "Aguarde 3 segundos!",
+            };
+            huntModalCurrentInfo.innerHTML = `<span style="color:#fbbf24;">⚠️ ${motivos[res?.motivo] || res?.motivo}</span>`;
+            btn.innerText = "Ir";
+          }
+        });
+      });
+  } catch (err) {
+    huntTableContainer.innerHTML =
+      '<div class="subtitle" style="padding:16px;text-align:center;">Erro ao simular hunts.</div>';
+  }
+}
+
+// --- FUNÇÕES DO MODAL DE AUTOMAÇÕES (🤖 AUTO) ---
 function openAutoModal(slot) {
   currentModalSlot = slot;
   const cfg = accountAutos[slot];
 
   modalAccountTitle.innerText = `Automações — Poké Idle ${slot}`;
   modalHuntOrder.value = cfg.huntOrder || "xp";
+  modalHuntMaxRisk.value = String(cfg.huntMaxRisk ?? 50);
   modalBallType.value = cfg.ballType;
   modalBallMin.value = cfg.ballMin;
   modalBallBuy.value = cfg.ballBuy;
@@ -157,7 +282,6 @@ function openAutoModal(slot) {
 
   syncModalUI();
   autoModalOverlay.classList.remove("hidden");
-  evaluateHuntRadar(slot);
 }
 
 btnCloseAutoModal.addEventListener("click", () =>
@@ -166,56 +290,25 @@ btnCloseAutoModal.addEventListener("click", () =>
 autoModalOverlay.addEventListener("click", (e) => {
   if (e.target === autoModalOverlay) autoModalOverlay.classList.add("hidden");
 });
-// Eventos dos campos e botões
+
 modalHuntOrder.addEventListener("change", () => {
   accountAutos[currentModalSlot].huntOrder = modalHuntOrder.value;
-  huntRadarState[currentModalSlot].ignoredSlugs.clear();
   saveAutoConfigs();
-  evaluateHuntRadar(currentModalSlot);
+});
+modalHuntMaxRisk.addEventListener("change", () => {
+  accountAutos[currentModalSlot].huntMaxRisk =
+    Number(modalHuntMaxRisk.value) || 50;
+  saveAutoConfigs();
 });
 
-btnGoSuggestedHunt.addEventListener("click", async () => {
-  const slot = currentModalSlot;
-  const radar = huntRadarState[slot];
-  if (!radar.suggestion) return;
-
-  const webview = document.getElementById(`wv-${slot}`);
-  if (!webview || webview.src === "about:blank") return;
-
-  const targetSlug = radar.suggestion.slug;
-  const targetName = radar.suggestion.nome;
-  huntRadarStatus.innerHTML = `⏳ Enviando comando para <b>${targetName}</b>...`;
-
-  const res = await webview.executeJavaScript(`
-    window.__pokeidleHub ? window.__pokeidleHub.irParaHunt(${JSON.stringify(targetSlug)}) : { ok: false, motivo: 'no_hub' }
-  `);
-
-  if (res?.ok) {
-    radar.suggestion = null;
-    radar.statusText = `✅ Indo para <b>${targetName}</b>!`;
-    syncModalUI();
-  } else {
-    const motivos = {
-      em_combate:
-        "Aguarde terminar a onda atual (ou 3s fora de combate) e clique novamente.",
-      cooldown_entrada:
-        "Aguarde 12s após entrar na hunt atual antes de trocar.",
-      local_bloqueado: "Saia do Centro Pokémon, Casa ou Safari primeiro.",
-      rate_limit: "Aguarde 3 segundos (limite de segurança do servidor).",
-    };
-    huntRadarStatus.innerHTML = `⚠️ Não foi possível trocar agora: ${motivos[res?.motivo] || res?.motivo}`;
-  }
-});
-
-btnIgnoreSuggestedHunt.addEventListener("click", () => {
-  const slot = currentModalSlot;
-  const radar = huntRadarState[slot];
-  if (radar.suggestion) {
-    radar.ignoredSlugs.add(radar.suggestion.slug);
-    radar.suggestion = null;
-    syncModalUI();
-    evaluateHuntRadar(slot);
-  }
+btnToggleAutoHunt.addEventListener("click", () => {
+  const cfg = accountAutos[currentModalSlot];
+  cfg.autoHuntActive = !cfg.autoHuntActive;
+  cfg.autoHuntStatusText = cfg.autoHuntActive
+    ? "Monitorando melhor hunt..."
+    : "Status: Desativado";
+  saveAutoConfigs();
+  syncModalUI();
 });
 
 modalBallType.addEventListener("change", () => {
@@ -269,7 +362,6 @@ btnTogglePotAuto.addEventListener("click", () => {
 btnToggleCaptureAuto.addEventListener("click", () => {
   const cfg = accountAutos[currentModalSlot];
   cfg.captureActive = !cfg.captureActive;
-  if (!cfg.captureActive) initializedCaptureSlots.delete(currentModalSlot);
   cfg.captureStatusText = cfg.captureActive
     ? "Aguardando capturas..."
     : "Status: Desativado";
@@ -279,24 +371,12 @@ btnToggleCaptureAuto.addEventListener("click", () => {
 
 function syncModalUI() {
   const cfg = accountAutos[currentModalSlot];
-  const radar = huntRadarState[currentModalSlot];
 
-  if (radar.suggestion) {
-    huntRadarPanel.classList.add("has-suggestion");
-    huntRadarActions.classList.remove("hidden");
-    const metricLabel =
-      cfg.huntOrder === "ouro"
-        ? `${formatNum(radar.suggestion.ouroH)} ouro/h`
-        : `${formatNum(radar.suggestion.xpH)} XP/h`;
-    const atualInfo = radar.currentHunt
-      ? `<br><span style="color:#94a3b8;font-size:11px;">Atual (${radar.currentHunt.nome}): ${formatNum(cfg.huntOrder === "ouro" ? radar.currentHunt.ouroH : radar.currentHunt.xpH)}/h</span>`
-      : "";
-    huntRadarStatus.innerHTML = `✨ Nova hunt melhor: <b>${radar.suggestion.nome}</b> (Nv ${radar.suggestion.nivel}) — <b>${metricLabel}</b>${atualInfo}`;
-  } else {
-    huntRadarPanel.classList.remove("has-suggestion");
-    huntRadarActions.classList.add("hidden");
-    huntRadarStatus.innerHTML = radar.statusText;
-  }
+  btnToggleAutoHunt.innerText = cfg.autoHuntActive
+    ? "⏹ Parar Auto-Hunt"
+    : "▶ Ativar Auto-Hunt";
+  btnToggleAutoHunt.classList.toggle("running", cfg.autoHuntActive);
+  autoHuntStatus.innerText = cfg.autoHuntStatusText;
 
   btnToggleBallAuto.innerText = cfg.ballActive
     ? "⏹ Parar Auto-Pokébola"
@@ -318,52 +398,50 @@ function syncModalUI() {
 
   for (let i = 1; i <= 4; i++) {
     const tabBtn = document.getElementById(`auto-btn-${i}`);
-    const huntBtn = document.getElementById(`hunt-btn-${i}`);
     const isAnyActive =
+      accountAutos[i].autoHuntActive ||
       accountAutos[i].ballActive ||
       accountAutos[i].potActive ||
       accountAutos[i].captureActive;
-    const suggestion = huntRadarState[i].suggestion;
-
     if (tabBtn) {
       tabBtn.classList.toggle("auto-active-btn", isAnyActive);
       tabBtn.innerText = isAnyActive ? "🤖 Auto (ON)" : "🤖 Auto";
     }
-    if (huntBtn) {
-      huntBtn.classList.toggle("hunt-alert-btn", !!suggestion);
-      huntBtn.innerText = suggestion ? `🧭 Ir: ${suggestion.nome}` : "🧭 Hunt";
-      huntBtn.title = suggestion
-        ? `Clique para ir para ${suggestion.nome} (Nv ${suggestion.nivel})`
-        : "Radar de Melhor Hunt (Abrir)";
-    }
   }
-}
-
-async function handleTopHuntButtonClick(slot) {
-  const suggestion = huntRadarState[slot]?.suggestion;
-  if (!suggestion) {
-    openAutoModal(slot);
-    return;
-  }
-  currentModalSlot = slot;
-  btnGoSuggestedHunt.click();
 }
 
 syncModalUI();
 
-// --- HISTÓRICO DE POKÉMONS QUALIFICADOS ---
-btnOpenHistory.addEventListener("click", () => {
+// --- HISTÓRICO DE POKÉMONS QUALIFICADOS POR CONTA (BOTÃO 📋) ---
+let currentHistorySlot = 1;
+const historyModalTitle = document.getElementById("historyModalTitle");
+
+function openHistoryModal(slot) {
+  currentHistorySlot = slot;
+  if (historyModalTitle) {
+    historyModalTitle.innerText = `📋 Pokémons Qualificados — Poké Idle ${slot}`;
+  }
   renderHistoryModal();
   historyModalOverlay.classList.remove("hidden");
-});
+}
 
 btnCloseHistoryModal.addEventListener("click", () =>
   historyModalOverlay.classList.add("hidden"),
 );
+historyModalOverlay.addEventListener("click", (e) => {
+  if (e.target === historyModalOverlay)
+    historyModalOverlay.classList.add("hidden");
+});
 
 btnClearHistory.addEventListener("click", () => {
-  qualifiedHistory = [];
-  localStorage.setItem("pokeidle_qualified_history", "[]");
+  // Limpa apenas os registros da conta aberta no modal
+  qualifiedHistory = qualifiedHistory.filter(
+    (item) => item.slot !== currentHistorySlot,
+  );
+  localStorage.setItem(
+    "pokeidle_qualified_history",
+    JSON.stringify(qualifiedHistory),
+  );
   renderHistoryModal();
 });
 
@@ -380,23 +458,30 @@ document.querySelectorAll(".history-filters button").forEach((btn) => {
 
 function saveQualifiedPokemon(record) {
   qualifiedHistory.unshift(record);
-  if (qualifiedHistory.length > 200) qualifiedHistory.pop();
+  if (qualifiedHistory.length > 400) qualifiedHistory.pop();
   localStorage.setItem(
     "pokeidle_qualified_history",
     JSON.stringify(qualifiedHistory),
   );
-  if (!historyModalOverlay.classList.contains("hidden")) renderHistoryModal();
+  if (
+    !historyModalOverlay.classList.contains("hidden") &&
+    record.slot === currentHistorySlot
+  ) {
+    renderHistoryModal();
+  }
 }
 
 function renderHistoryModal() {
+  const byAccount = qualifiedHistory.filter(
+    (item) => item.slot === currentHistorySlot,
+  );
   const filtered =
     currentHistoryFilter === "ALL"
-      ? qualifiedHistory
-      : qualifiedHistory.filter((item) => item.tier === currentHistoryFilter);
+      ? byAccount
+      : byAccount.filter((item) => item.tier === currentHistoryFilter);
 
   if (filtered.length === 0) {
-    historyListContainer.innerHTML =
-      '<div class="subtitle" style="text-align:center; padding: 20px;">Nenhum Pokémon registrado neste filtro ainda.</div>';
+    historyListContainer.innerHTML = `<div class="subtitle" style="text-align:center; padding: 20px;">Nenhum Pokémon qualificado registrado na Conta ${currentHistorySlot} neste filtro.</div>`;
     return;
   }
 
@@ -406,10 +491,10 @@ function renderHistoryModal() {
     <div class="history-item">
       <div class="history-info">
         <div class="history-name">
-          ${item.isShiny ? "✨ " : ""}${item.name} (${item.finalName}) — Conta ${item.slot}
+          ${item.isShiny ? "✨ " : ""}${item.name} (${item.finalName})
         </div>
         <div class="history-meta">
-          Nota Final: <b>${item.finalNote.toFixed(3)}</b> | Top Stats: <b>${item.topStatsText}</b> | ${item.time}
+          Nota Final Natural: <b>${item.finalNote.toFixed(3)}</b> | Top Stats: <b>${item.topStatsText}</b> | ${item.time}
         </div>
       </div>
       <span class="tier-badge tier-${item.tier}">${item.tierLabel}</span>
@@ -423,7 +508,13 @@ function renderHistoryModal() {
 setInterval(async () => {
   for (let slot = 1; slot <= 4; slot++) {
     const cfg = accountAutos[slot];
-    if ((!cfg.ballActive && !cfg.potActive && !cfg.captureActive) || cfg.busy)
+    if (
+      (!cfg.autoHuntActive &&
+        !cfg.ballActive &&
+        !cfg.potActive &&
+        !cfg.captureActive) ||
+      cfg.busy
+    )
       continue;
 
     const webview = document.getElementById(`wv-${slot}`);
@@ -431,6 +522,7 @@ setInterval(async () => {
 
     cfg.busy = true;
     try {
+      if (cfg.autoHuntActive) await runAutoHuntWS(slot, webview, cfg);
       if (cfg.ballActive) await runBallAutomationWS(slot, webview, cfg);
       if (cfg.potActive) await runPotionAutomationWS(slot, webview, cfg);
       if (cfg.captureActive) await runCaptureAutomation(slot, webview, cfg);
@@ -442,55 +534,47 @@ setInterval(async () => {
   }
 }, 3000);
 
-// --- LOOP DO RADAR DE MELHOR HUNT (A CADA 15 SEGUNDOS) ---
-setInterval(() => {
-  for (let slot = 1; slot <= 4; slot++) {
-    const webview = document.getElementById(`wv-${slot}`);
-    if (webview && webview.src !== "about:blank") {
-      evaluateHuntRadar(slot);
-    }
-  }
-}, 15000);
-
-async function evaluateHuntRadar(slot) {
-  const webview = document.getElementById(`wv-${slot}`);
-  if (!webview || webview.src === "about:blank") return;
-
-  const cfg = accountAutos[slot];
-  const radar = huntRadarState[slot];
+// --- 0. AUTO-HUNT INTELIGENTE COM FILTRO DE RISCO MÁXIMO ---
+async function runAutoHuntWS(slot, webview, cfg) {
   const order = cfg.huntOrder || "xp";
+  const maxRisk = Number(cfg.huntMaxRisk) || 50;
 
-  try {
-    const data = await webview.executeJavaScript(`
-      window.__pokeidleHub ? window.__pokeidleHub.avaliarHunts(${JSON.stringify(order)}) : null
-    `);
-    if (!data || !data.top5 || data.top5.length === 0) return;
+  const res = await webview.executeJavaScript(`
+    (async function() {
+      const Hub = window.__pokeidleHub;
+      if (!Hub || !Hub.eu || !Hub.welcome) return { status: "waiting_ws" };
 
-    radar.currentHunt = data.atual;
+      const data = await Hub.avaliarHunts(${JSON.stringify(order)});
+      if (!data || !data.topList || data.topList.length === 0) return { status: "no_hunts" };
 
-    const candidate = data.top5.find(
-      (h) => h.slug !== data.atualSlug && !radar.ignoredSlugs.has(h.slug),
-    );
+      const safeHunts = data.topList.filter(h => h.riscoPct <= ${maxRisk});
+      const best = safeHunts[0];
+      if (!best) return { status: "all_risky" };
 
-    const metricKey = order === "ouro" ? "ouroH" : "xpH";
-    const currentScore = data.atual ? data.atual[metricKey] : 0;
+      if (best.slug === data.atualSlug) {
+        return { status: "ok", nome: best.nome, risco: best.riscoPct };
+      }
 
-    if (
-      candidate &&
-      (!data.atual || candidate[metricKey] > currentScore * 1.03)
-    ) {
-      radar.suggestion = candidate;
-    } else {
-      radar.suggestion = null;
-      const atualNome = data.atual ? data.atual.nome : "Nenhuma hunt";
-      const atualScore = data.atual
-        ? `${formatNum(currentScore)} ${order === "ouro" ? "ouro/h" : "XP/h"}`
-        : "-";
-      radar.statusText = `✅ Você já está na melhor opção: <b>${atualNome}</b> (${atualScore})`;
-    }
+      const moveRes = Hub.irParaHunt(best.slug);
+      return {
+        status: moveRes.ok ? "moved" : "waiting_window",
+        nome: best.nome,
+        risco: best.riscoPct,
+        motivo: moveRes.motivo
+      };
+    })();
+  `);
 
-    syncModalUI();
-  } catch {}
+  if (!res) return;
+  if (res.status === "ok")
+    cfg.autoHuntStatusText = `✅ Em: ${res.nome} (Risco ${res.risco}%)`;
+  else if (res.status === "moved")
+    cfg.autoHuntStatusText = `🚀 Indo para: ${res.nome} (Risco ${res.risco}%)`;
+  else if (res.status === "waiting_window")
+    cfg.autoHuntStatusText = `⏳ Melhor: ${res.nome} (aguardando onda...)`;
+  else if (res.status === "all_risky")
+    cfg.autoHuntStatusText = `⚠️ Nenhuma hunt abaixo de ${maxRisk}% de risco`;
+  if (currentModalSlot === slot) syncModalUI();
 }
 
 // --- 1. AUTO-POKÉBOLA VIA WEBSOCKET ---
@@ -572,45 +656,85 @@ async function runPotionAutomationWS(slot, webview, cfg) {
   if (currentModalSlot === slot) syncModalUI();
 }
 
-// --- 3. TRIAGEM DE CAPTURAS + AUTO-VENDA DE LIXO (100% WEBSOCKET) ---
+// --- 3. TRIAGEM DE CAPTURAS + AUTO-VENDA DE LIXO (BLINDADA) ---
+const accountBaselinePokemonIds = {
+  1: null,
+  2: null,
+  3: null,
+  4: null,
+};
+const sellAttemptCounts = {
+  1: new Map(),
+  2: new Map(),
+  3: new Map(),
+  4: new Map(),
+};
+
 async function runCaptureAutomation(slot, webview, cfg) {
-  const isFirstScan = !initializedCaptureSlots.has(slot);
   const evaluatedArray = Array.from(evaluatedPokemonIds[slot]);
+  const isFirstScan = accountBaselinePokemonIds[slot] === null;
+  const baselineArray = isFirstScan
+    ? []
+    : Array.from(accountBaselinePokemonIds[slot]);
 
   const result = await webview.executeJavaScript(`
     (async function() {
       const Hub = window.__pokeidleHub;
       if (!Hub || !Hub.eu || !Array.isArray(Hub.eu.pokemons)) return { status: "waiting_ws" };
 
-      const alreadyChecked = new Set(${JSON.stringify(evaluatedArray)});
-      const isInit = ${isFirstScan};
-
-      if (isInit) {
-        const allIds = Hub.eu.pokemons.map(p => String(p.id));
-        return { status: "initialized", allIds };
+      // Na 1ª leitura da sessão, fotografa todos os Pokémons já existentes (Coleção + Depot antigo)
+      if (${isFirstScan}) {
+        return {
+          status: "baseline_captured",
+          ids: Hub.eu.pokemons.map(p => String(p.id))
+        };
       }
 
-      const target = Hub.eu.pokemons.find(p => {
+      const baselineSet = new Set(${JSON.stringify(baselineArray)});
+      const alreadyChecked = new Set(${JSON.stringify(evaluatedArray)});
+
+      // Coleta todos os IDs protegidos pelo próprio jogo (Equipe + Coleção + Travados)
+      const protectedIds = new Set();
+      if (Array.isArray(Hub.eu.automation?.pokemonTravado)) {
+        Hub.eu.automation.pokemonTravado.forEach(id => protectedIds.add(String(id)));
+      }
+      if (Array.isArray(Hub.eu.colecao)) Hub.eu.colecao.forEach(id => protectedIds.add(String(id)));
+      if (Hub.eu.pastas && typeof Hub.eu.pastas === 'object') {
+        Object.values(Hub.eu.pastas).forEach(arr => {
+          if (Array.isArray(arr)) arr.forEach(id => protectedIds.add(String(id)));
+        });
+      }
+
+
+      // Pega apenas Pokémons NOVOS (capturados após abrir o Hub), fora da equipe e fora da Coleção
+      const candidates = [...Hub.eu.pokemons].reverse();
+      const target = candidates.find(p => {
         const idStr = String(p.id);
-        return p.slot == null && (p.pasta == null || p.pasta === -1) && !alreadyChecked.has(idStr);
+        return (
+          !baselineSet.has(idStr) &&
+          !protectedIds.has(idStr) &&
+          !alreadyChecked.has(idStr) &&
+          p.slot == null &&
+          (p.pasta == null || p.pasta === -1)
+        );
       });
 
       if (!target) return { status: "idle" };
 
-      const jogo = await Hub.carregarJogo();
-      const esp = jogo?.especies?.get(target.speciesId);
-
-      let finalEsp = esp;
-      let visited = new Set();
-      while (finalEsp && Array.isArray(finalEsp.evolutions) && finalEsp.evolutions.length > 0 && !visited.has(finalEsp.pokeId)) {
-        visited.add(finalEsp.pokeId);
-        const nextId = finalEsp.evolutions[0]?.toSpeciesId ?? finalEsp.evolutions[0]?.pokeId;
-        const nextEsp = jogo?.especies?.get(nextId);
-        if (!nextEsp) break;
-        finalEsp = nextEsp;
+      // Aguarda 3.5s após a captura para o servidor liberar o Pokémon da animação
+      const ageMs = Date.now() - (Number(target.caughtAt) || 0);
+      if (target.caughtAt && ageMs < 3500) {
+        return { status: "waiting_animation", name: target.nome };
       }
 
-      const refEsp = finalEsp || esp || {};
+      const evoData = Hub.avaliarEvolucaoNatural
+        ? await Hub.avaliarEvolucaoNatural(target)
+        : { finalName: target.nome, finalNote: Number(target.nota) || 0, refEsp: {} };
+
+      const refEsp = evoData.refEsp || {};
+      const finalName = evoData.finalName;
+      const finalNote = evoData.finalNote;
+
       const statPairs = [
         { name: "HP", base: Number(refEsp.baseHp) || 0, iv: Number(target.ivs?.hp) || 0 },
         { name: "ATK", base: Number(refEsp.baseAtk) || 0, iv: Number(target.ivs?.atk) || 0 },
@@ -626,8 +750,6 @@ async function runCaptureAutomation(slot, webview, cfg) {
 
       const isShiny = !!target.shiny;
       const isP5 = Number(target.potencia) >= 5;
-      const finalNote = Number(target.nota) || 0;
-      const finalName = refEsp.name || target.nome;
 
       let tier = "LIXO";
       let tierLabel = "Lixo (< 3,5)";
@@ -644,7 +766,7 @@ async function runCaptureAutomation(slot, webview, cfg) {
       }
 
       if (tier === "PVP" || tier === "PVE") {
-        const moved = Hub.enviar({ t: "colecao.pasta.mover", pokemonId: target.id, pasta: 0 });
+        const moved = Hub.enviar({ t: "colecao.pasta.mover", pokemonId: Number(target.id), pasta: 0 });
         if (!moved) return { status: "rate_limit" };
       }
 
@@ -658,7 +780,7 @@ async function runCaptureAutomation(slot, webview, cfg) {
         target.slot == null &&
         !target.starter
       ) {
-        sold = Hub.enviar({ t: "shop.sellPokemon", pokemonId: target.id });
+        sold = Hub.enviar({ t: "shop.sellPokemon", pokemonId: Number(target.id) });
         if (!sold) return { status: "rate_limit" };
       }
 
@@ -679,17 +801,29 @@ async function runCaptureAutomation(slot, webview, cfg) {
 
   if (!result) return;
 
-  if (result.status === "initialized") {
-    initializedCaptureSlots.add(slot);
-    for (const id of result.allIds) evaluatedPokemonIds[slot].add(id);
-    cfg.captureStatusText = "⚡ Monitorando capturas via Socket...";
+  if (result.status === "baseline_captured") {
+    accountBaselinePokemonIds[slot] = new Set(result.ids);
+    cfg.captureStatusText = "⚡ Monitorando novas capturas...";
+  } else if (result.status === "waiting_animation") {
+    cfg.captureStatusText = `⏳ Avaliando ${result.name}...`;
+  } else if (result.status === "rate_limit") {
+    cfg.captureStatusText = "⏳ Aguardando intervalo de envio...";
   } else if (result.status === "idle") {
     cfg.captureStatusText = "⚡ Aguardando novas capturas...";
   } else if (result.status === "evaluated") {
-    evaluatedPokemonIds[slot].add(result.key);
-    cfg.captureStatusText = result.sold
-      ? `💰 ${result.name} vendido (Lixo)`
-      : `${result.name}: ${result.tierLabel}`;
+    if (result.sold) {
+      // Permite até 2 tentativas de venda (caso o 1º envio ocorra durante a animação) e depois encerra
+      const attempts = (sellAttemptCounts[slot].get(result.key) || 0) + 1;
+      sellAttemptCounts[slot].set(result.key, attempts);
+      if (attempts >= 2) {
+        evaluatedPokemonIds[slot].add(result.key);
+      }
+      cfg.captureStatusText = `💰 ${result.name} vendido (Lixo)`;
+    } else {
+      evaluatedPokemonIds[slot].add(result.key);
+      cfg.captureStatusText = `${result.name}: ${result.tierLabel}`;
+    }
+
     if (result.tier !== "LIXO") {
       saveQualifiedPokemon({
         slot,

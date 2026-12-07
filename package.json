@@ -1,6 +1,6 @@
 {
   "name": "idle-hub",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Hub multi-contas e automações para PokeIdle",
   "main": "main.js",
   "scripts": {
@@ -16,10 +16,13 @@
       "render.js",
       "automations.js",
       "index.html",
-      "style.css"
+      "style.css",
+      "icon.ico"
     ],
     "win": {
-      "target": "portable"
+      "target": "portable",
+      "icon": "icon.ico",
+      "artifactName": "${productName}.${ext}"
     }
   },
   "devDependencies": {

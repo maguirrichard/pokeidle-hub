@@ -1,28 +1,24 @@
 const { app, BrowserWindow } = require("electron");
+const path = require("path");
 
-function criarJanela() {
-  const janela = new BrowserWindow({
+function createWindow() {
+  const win = new BrowserWindow({
     width: 1400,
     height: 900,
-    backgroundColor: "#0b1116",
+    icon: path.join(__dirname, "icon.png"), // <-- Adicione esta linha (pode ser icon.png ou icon.ico)
+    autoHideMenuBar: true,
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false,
-      webviewTag: true, // Libera o uso de mini-navegadores isolados dentro da tela
+      webviewTag: true,
     },
   });
 
-  // Remove aquela barra de menu superior padrão (File, Edit, View...)
-  janela.setMenuBarVisibility(false);
-
-  // Carrega a nossa tela principal
-  janela.loadFile("index.html");
+  win.loadFile("index.html");
 }
 
-app.whenReady().then(criarJanela);
+app.whenReady().then(createWindow);
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  if (process.platform !== "darwin") app.quit();
 });
