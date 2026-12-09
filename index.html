@@ -67,13 +67,45 @@
 
     <!-- MODAL 1: RANKING DE HUNTS (BOTÃO 🧭 HUNT) -->
     <div class="modal-overlay hidden" id="huntModalOverlay">
-      <div class="modal-box" style="width: 680px; max-width: 95vw">
+      <div class="modal-box" style="width: 720px; max-width: 95vw">
         <div class="modal-header">
           <span id="huntModalTitle">🧭 Onde Caçar? — Poké Idle 1</span>
           <button class="modal-close-btn" id="btnCloseHuntModal">✕</button>
         </div>
 
-        <div class="modal-body" style="max-height: 78vh; overflow-y: auto">
+        <div class="modal-body" style="max-height: 80vh; overflow-y: auto">
+          <!-- Barra de Tipo do Dia + Simulador -->
+          <div class="season-bar">
+            <div id="huntSeasonBanner" class="season-info">
+              📅 Dia Sazonal: carregando...
+            </div>
+            <label class="season-select-wrap">
+              <span>Simular dia:</span>
+              <select id="huntDayTypeSelect">
+                <option value="">Automático (Servidor)</option>
+                <option value="NONE">Dia Comum (Sem bônus)</option>
+                <option value="NORMAL">Normal</option>
+                <option value="FIRE">Fire (Fogo)</option>
+                <option value="WATER">Water (Água)</option>
+                <option value="GRASS">Grass (Planta)</option>
+                <option value="ELECTRIC">Electric (Elétrico)</option>
+                <option value="ICE">Ice (Gelo)</option>
+                <option value="FIGHTING">Fighting (Lutador)</option>
+                <option value="POISON">Poison (Venenoso)</option>
+                <option value="GROUND">Ground (Terra)</option>
+                <option value="FLYING">Flying (Voador)</option>
+                <option value="PSYCHIC">Psychic (Psíquico)</option>
+                <option value="BUG">Bug (Inseto)</option>
+                <option value="ROCK">Rock (Pedra)</option>
+                <option value="GHOST">Ghost (Fantasma)</option>
+                <option value="DRAGON">Dragon (Dragão)</option>
+                <option value="DARK">Dark (Sombrio)</option>
+                <option value="STEEL">Steel (Aço)</option>
+                <option value="FAIRY">Fairy (Fada)</option>
+              </select>
+            </label>
+          </div>
+
           <div
             style="
               display: flex;
@@ -231,7 +263,6 @@
         </div>
       </div>
     </div>
-
     <!-- MODAL 3: HISTÓRICO DE POKÉMONS QUALIFICADOS POR CONTA (BOTÃO 📋) -->
     <div class="modal-overlay hidden" id="historyModalOverlay">
       <div class="modal-box" style="width: 540px">

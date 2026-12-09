@@ -5,6 +5,15 @@ const BALL_ID_MAP = {
   b4: { id: 4, name: "Ultra Ball" },
 };
 
+const fs = require("fs");
+const path = require("path");
+let RITMO_JS_CODE = "";
+try {
+  RITMO_JS_CODE = fs.readFileSync(path.join(__dirname, "ritmo.js"), "utf8");
+} catch (e) {
+  console.warn("ritmo.js não encontrado:", e.message);
+}
+
 const STORAGE_KEY_AUTOS = "pokeidle_hub_auto_configs_v3";
 
 function createDefaultAccountConfig() {
@@ -122,10 +131,56 @@ const historyListContainer = document.getElementById("historyListContainer");
 const formatNum = (n) =>
   new Intl.NumberFormat("pt-BR").format(Math.round(Number(n) || 0));
 
+// --- CACHE GLOBAL DE SPRITES RECORTADOS (looktype -> DataURL) ---
+const globalSpriteCache = new Map();
+
+async function fetchSpritesFromWebview(webview, looktypes) {
+  const unique = [
+    ...new Set((looktypes || []).map(Number).filter((n) => n > 0)),
+  ];
+  const missing = unique.filter((lt) => !globalSpriteCache.has(lt));
+  if (!missing.length || !webview || webview.src === "about:blank") return;
+
+  try {
+    const fetched = await webview.executeJavaScript(`
+      window.__pokeidleHub ? window.__pokeidleHub.obterSprites(${JSON.stringify(missing)}) : {}
+    `);
+    if (fetched && typeof fetched === "object") {
+      for (const [lt, url] of Object.entries(fetched)) {
+        if (url) globalSpriteCache.set(Number(lt), url);
+      }
+    }
+  } catch (e) {
+    console.warn("Falha ao buscar sprites:", e);
+  }
+}
+
+function renderSpriteImg(looktype, size = 32) {
+  const lt = Number(looktype);
+  const src = lt ? globalSpriteCache.get(lt) : null;
+  if (!src) {
+    return `<span class="poke-sprite-box" style="width:${size}px;height:${size}px;"></span>`;
+  }
+  return `<span class="poke-sprite-box" style="width:${size}px;height:${size}px;"><img src="${src}" alt="" /></span>`;
+}
+
 // --- FUNÇÕES DO MODAL DE RANKING DE HUNTS (🧭 HUNT) ---
+const huntSeasonBanner = document.getElementById("huntSeasonBanner");
+const huntDayTypeSelect = document.getElementById("huntDayTypeSelect");
+let currentHuntDayOverride = "";
+
+if (huntDayTypeSelect) {
+  huntDayTypeSelect.addEventListener("change", () => {
+    currentHuntDayOverride = huntDayTypeSelect.value;
+    renderHuntModalTable();
+  });
+}
+
 function handleTopHuntButtonClick(slot) {
   currentHuntModalSlot = slot;
   currentHuntTableSort = accountAutos[slot]?.huntOrder || "xp";
+  currentHuntDayOverride = "";
+  if (huntDayTypeSelect) huntDayTypeSelect.value = "";
   huntModalTitle.innerText = `🧭 Onde Caçar? — Poké Idle ${slot}`;
 
   document.querySelectorAll("#huntSortTabs button").forEach((btn) => {
@@ -170,8 +225,20 @@ async function renderHuntModalTable() {
     '<div class="subtitle" style="padding:16px;text-align:center;">Simulando hunts para o Pokémon ativo...</div>';
 
   try {
+    if (RITMO_JS_CODE) {
+      await webview.executeJavaScript(`
+        if (window.__pokeidleHub && !window.__pokeidleHub.ritmo) {
+          ${RITMO_JS_CODE}
+          window.__pokeidleHub.ritmo = window.__pokeidleHunt?.ritmo || null;
+        }
+      `);
+    }
+
+    const overrideArg = currentHuntDayOverride
+      ? JSON.stringify(currentHuntDayOverride)
+      : "null";
     const data = await webview.executeJavaScript(`
-      window.__pokeidleHub ? window.__pokeidleHub.avaliarHunts(${JSON.stringify(currentHuntTableSort)}) : null
+      window.__pokeidleHub ? window.__pokeidleHub.avaliarHunts(${JSON.stringify(currentHuntTableSort)}, ${overrideArg}) : null
     `);
 
     if (!data || !data.topList || data.topList.length === 0) {
@@ -181,32 +248,102 @@ async function renderHuntModalTable() {
       return;
     }
 
+    // Atualiza Banner do Tipo do Dia + Shield do Novato
+    if (huntSeasonBanner && data.diaSazonal) {
+      const ds = data.diaSazonal;
+      const tipoLabel = ds.tipoAplicado || "Nenhum (Dia Comum)";
+      const simTag = ds.isSimulado
+        ? ' <span class="sim-badge">SIMULADO</span>'
+        : "";
+      if (ds.tipoAplicado) {
+        const escudoTxt = ds.escudo
+          ? ' · <span style="color:#60a5fa;">🛡️ Shield do Novato ativo</span> (selvagem normal, seu pokémon 2×)'
+          : ' · <span style="color:#fbbf24;">⚔️ Efeito total</span> (2× dano / ¼ dano recebido no Mapa)';
+        huntSeasonBanner.innerHTML = `📅 Tipo do Dia: <b style="color:#34d399;">${tipoLabel}</b>${simTag}${escudoTxt}`;
+      } else {
+        huntSeasonBanner.innerHTML = `📅 Tipo do Dia: <b>Dia Comum</b>${simTag} (sem multiplicador sazonal)`;
+      }
+    }
+
+    // Busca e recorta os sprites oficiais dos Pokémons das hunts exibidas
+    await fetchSpritesFromWebview(
+      webview,
+      data.topList.map((h) => h.looktype),
+    );
+
     huntModalCurrentInfo.innerHTML = data.atual
       ? `Atual: <b style="color:#34d399;">${data.atual.nome}</b> (Nv ${data.atual.nivel})`
       : "Fora de hunt";
 
+    const renderRiskBadge = (h) => {
+      let riskClass = "risk-safe";
+      let riskLabel = `${h.riscoPct}%`;
+      if (h.umHit || h.riscoPct >= 100) {
+        riskClass = "risk-danger";
+        riskLabel = `💀 HK (${h.riscoPct}%)`;
+      } else if (h.riscoPct > 50) {
+        riskClass = "risk-danger";
+      } else if (h.riscoPct > 25) {
+        riskClass = "risk-warn";
+      }
+      return `<span class="risk-badge ${riskClass}">${riskLabel}</span>`;
+    };
+
+    const columnLayouts = {
+      xp: [
+        {
+          key: "xpH",
+          label: "XP/h",
+          render: (h) => `<b>${formatNum(h.xpH)}</b>`,
+        },
+        { key: "kph", label: "Abates", render: (h) => `${formatNum(h.kph)}/h` },
+        { key: "ttk", label: "Mata em", render: (h) => `${h.ttk}s` },
+        { key: "risco", label: "Risco", render: (h) => renderRiskBadge(h) },
+        { key: "ouroH", label: "Ouro/h", render: (h) => formatNum(h.ouroH) },
+      ],
+      ouro: [
+        {
+          key: "ouroH",
+          label: "Ouro/h",
+          render: (h) => `<b>${formatNum(h.ouroH)}</b>`,
+        },
+        { key: "xpH", label: "XP/h", render: (h) => formatNum(h.xpH) },
+        { key: "kph", label: "Abates", render: (h) => `${formatNum(h.kph)}/h` },
+        { key: "ttk", label: "Mata em", render: (h) => `${h.ttk}s` },
+        { key: "risco", label: "Risco", render: (h) => renderRiskBadge(h) },
+      ],
+      abates: [
+        {
+          key: "kph",
+          label: "Abates",
+          render: (h) => `<b>${formatNum(h.kph)}/h</b>`,
+        },
+        { key: "ttk", label: "Mata em", render: (h) => `${h.ttk}s` },
+        { key: "risco", label: "Risco", render: (h) => renderRiskBadge(h) },
+        { key: "xpH", label: "XP/h", render: (h) => formatNum(h.xpH) },
+        { key: "ouroH", label: "Ouro/h", render: (h) => formatNum(h.ouroH) },
+      ],
+    };
+
+    const activeCols = columnLayouts[currentHuntTableSort] || columnLayouts.xp;
+
     const rowsHtml = data.topList
       .map((h) => {
         const isCurrent = h.slug === data.atualSlug;
-        let riskClass = "risk-safe";
-        let riskLabel = `${h.riscoPct}%`;
-        if (h.umHit || h.riscoPct >= 100) {
-          riskClass = "risk-danger";
-          riskLabel = `💀 HK (${h.riscoPct}%)`;
-        } else if (h.riscoPct > 50) {
-          riskClass = "risk-danger";
-        } else if (h.riscoPct > 25) {
-          riskClass = "risk-warn";
-        }
-
+        const dynamicCells = activeCols
+          .map((col) => `<td>${col.render(h)}</td>`)
+          .join("");
         return `
         <tr class="${isCurrent ? "current-hunt-row" : ""}">
-          <td><b>${h.nome}</b> <span style="color:#94a3b8;font-size:11px;">(Nv ${h.nivel})</span></td>
-          <td><b>${formatNum(h.xpH)}</b></td>
-          <td>${formatNum(h.kph)}/h</td>
-          <td>${h.ttk}s</td>
-          <td><span class="risk-badge ${riskClass}">${riskLabel}</span></td>
-          <td>${formatNum(h.ouroH)}</td>
+          <td>
+            <div class="hunt-cell-with-sprite">
+              ${renderSpriteImg(h.looktype, 30)}
+              <div>
+                <b>${h.nome}</b> <span style="color:#94a3b8;font-size:11px;">(Nv ${h.nivel})</span>
+              </div>
+            </div>
+          </td>
+          ${dynamicCells}
           <td style="text-align:right;">
             <button class="btn-go-hunt-row ${isCurrent ? "active-here" : ""}" data-slug="${h.slug}" data-nome="${h.nome}" ${isCurrent ? "disabled" : ""}>
               ${isCurrent ? "Aqui" : "Ir"}
@@ -217,16 +354,16 @@ async function renderHuntModalTable() {
       })
       .join("");
 
+    const headersHtml = activeCols
+      .map((col) => `<th>${col.label}</th>`)
+      .join("");
+
     huntTableContainer.innerHTML = `
       <table class="hunt-table">
         <thead>
           <tr>
             <th>Hunt</th>
-            <th>XP/h</th>
-            <th>Abates</th>
-            <th>Mata em</th>
-            <th>Risco</th>
-            <th>Ouro/h</th>
+            ${headersHtml}
             <th></th>
           </tr>
         </thead>
@@ -471,7 +608,7 @@ function saveQualifiedPokemon(record) {
   }
 }
 
-function renderHistoryModal() {
+async function renderHistoryModal() {
   const byAccount = qualifiedHistory.filter(
     (item) => item.slot === currentHistorySlot,
   );
@@ -485,16 +622,25 @@ function renderHistoryModal() {
     return;
   }
 
+  const webview = document.getElementById(`wv-${currentHistorySlot}`);
+  await fetchSpritesFromWebview(
+    webview,
+    filtered.map((item) => item.looktype),
+  );
+
   historyListContainer.innerHTML = filtered
     .map(
       (item) => `
     <div class="history-item">
-      <div class="history-info">
-        <div class="history-name">
-          ${item.isShiny ? "✨ " : ""}${item.name} (${item.finalName})
-        </div>
-        <div class="history-meta">
-          Nota Final Natural: <b>${item.finalNote.toFixed(3)}</b> | Top Stats: <b>${item.topStatsText}</b> | ${item.time}
+      <div style="display:flex;align-items:center;gap:10px;">
+        ${renderSpriteImg(item.looktype, 34)}
+        <div class="history-info">
+          <div class="history-name">
+            ${item.isShiny ? "✨ " : ""}${item.name} (${item.finalName})
+          </div>
+          <div class="history-meta">
+            Nota Final Natural: <b>${item.finalNote.toFixed(3)}</b> | Top Stats: <b>${item.topStatsText}</b> | ${item.time}
+          </div>
         </div>
       </div>
       <span class="tier-badge tier-${item.tier}">${item.tierLabel}</span>
@@ -538,6 +684,15 @@ setInterval(async () => {
 async function runAutoHuntWS(slot, webview, cfg) {
   const order = cfg.huntOrder || "xp";
   const maxRisk = Number(cfg.huntMaxRisk) || 50;
+
+  if (RITMO_JS_CODE) {
+    await webview.executeJavaScript(`
+      if (window.__pokeidleHub && !window.__pokeidleHub.ritmo) {
+        ${RITMO_JS_CODE}
+        window.__pokeidleHub.ritmo = window.__pokeidleHunt?.ritmo || null;
+      }
+    `);
+  }
 
   const res = await webview.executeJavaScript(`
     (async function() {
@@ -614,7 +769,7 @@ async function runBallAutomationWS(slot, webview, cfg) {
   if (currentModalSlot === slot) syncModalUI();
 }
 
-// --- 2. AUTO-POÇÃO VIA WEBSOCKET ---
+// --- 2. AUTO-POÇÃO INTELIGENTE POR HP MÁXIMO DO POKÉMON ATIVO ---
 async function runPotionAutomationWS(slot, webview, cfg) {
   const res = await webview.executeJavaScript(`
     (async function() {
@@ -624,33 +779,56 @@ async function runPotionAutomationWS(slot, webview, cfg) {
       const jogo = await Hub.carregarJogo();
       const heals = (jogo.itens || [])
         .filter(i => i.category === "heal" && Number(i.npcPrice) > 0)
+        .map(i => {
+          // Lê quanto a poção cura (seja por propriedade numérica ou pelo nome/preço)
+          const healVal = Number(i.healAmount ?? i.heal ?? i.hp ?? i.amount ?? 0);
+          return { ...i, healVal };
+        })
         .sort((a, b) => Number(a.npcPrice) - Number(b.npcPrice));
 
       if (!heals.length) return { status: "no_catalog" };
 
-      let targetPot = heals[heals.length - 1];
-      for (const h of heals) {
-        if ((Number(Hub.eu.items?.[h.id]) || 0) > 0) { targetPot = h; break; }
+      // Descobre o HP máximo de combate do Pokémon ativo
+      const pk = (Hub.eu.pokemons ?? []).find(p => p.id === Hub.eu.activeId);
+      const maxHp = pk
+        ? (pk.maxHp ?? Math.max(24, Math.round((pk.stats?.hp || 20) * 12)))
+        : 500;
+
+      // Escolhe a poção ideal: a menor que cubra pelo menos 65% do HP máximo (sem desperdiçar cura excessiva)
+      // Se nenhuma tiver healVal mapeado no JSON, usa faixas de HP padrão do PokeIdle
+      let targetPot = heals[0];
+      const hasHealData = heals.some(h => h.healVal > 0);
+
+      if (hasHealData) {
+        targetPot = heals.find(h => h.healVal >= maxHp * 0.65) || heals[heals.length - 1];
+      } else {
+        // Fallback por faixa de HP máximo (Potion -> Super -> Hyper -> Max/Full)
+        if (maxHp <= 350) targetPot = heals[0];
+        else if (maxHp <= 1000) targetPot = heals[Math.min(1, heals.length - 1)];
+        else if (maxHp <= 2500) targetPot = heals[Math.min(2, heals.length - 1)];
+        else targetPot = heals[heals.length - 1];
       }
 
       const stock = Number(Hub.eu.items?.[targetPot.id]) || 0;
-      if (stock >= ${cfg.potMin}) return { status: "ok", stock, name: targetPot.name };
+      if (stock >= ${cfg.potMin}) return { status: "ok", stock, name: targetPot.name, maxHp };
 
       const gold = Number(Hub.eu.gold) || 0;
       const maxAfford = Math.floor(gold / Number(targetPot.npcPrice));
       const qty = Math.min(${cfg.potBuy}, maxAfford);
-      if (qty < 1) return { status: "no_gold", stock, name: targetPot.name };
+      if (qty < 1) return { status: "no_gold", stock, name: targetPot.name, maxHp };
 
       const sent = Hub.enviar({ t: "shop.buy", kind: "item", id: targetPot.id, qty });
-      return sent ? { status: "bought", qty, name: targetPot.name } : { status: "rate_limit", stock, name: targetPot.name };
+      return sent
+        ? { status: "bought", qty, name: targetPot.name, maxHp }
+        : { status: "rate_limit", stock, name: targetPot.name, maxHp };
     })();
   `);
 
   if (!res) return;
   if (res.status === "ok")
-    cfg.potStatusText = `Estoque OK: ${res.stock} (${res.name})`;
+    cfg.potStatusText = `OK: ${res.stock}× ${res.name} (HP: ${res.maxHp})`;
   else if (res.status === "bought")
-    cfg.potStatusText = `⚡ +${res.qty} ${res.name} compradas!`;
+    cfg.potStatusText = `⚡ +${res.qty} ${res.name} (HP: ${res.maxHp})!`;
   else if (res.status === "no_gold")
     cfg.potStatusText = `Ouro insuficiente (${res.name}: ${res.stock})`;
   if (currentModalSlot === slot) syncModalUI();
@@ -784,13 +962,14 @@ async function runCaptureAutomation(slot, webview, cfg) {
         if (!sold) return { status: "rate_limit" };
       }
 
-      return {
+            return {
         status: "evaluated",
         key: String(target.id),
         name: target.nome,
         finalName,
         isShiny,
         finalNote,
+        looktype: Number(evoData.looktype) || 0,
         tier,
         tierLabel,
         sold,
@@ -831,6 +1010,7 @@ async function runCaptureAutomation(slot, webview, cfg) {
         finalName: result.finalName,
         isShiny: result.isShiny,
         finalNote: result.finalNote,
+        looktype: result.looktype,
         tier: result.tier,
         tierLabel: result.tierLabel,
         topStatsText: result.topStatsText,
