@@ -28,7 +28,7 @@ Toda a comunicação de leitura e envio ocorre diretamente na camada de rede do 
 ## 🚀 Como Usar (Versão Executável)
 
 1. Acesse a aba **[Releases](../../releases)** na lateral direita deste repositório.
-2. Baixe o arquivo **`PokeIdle Hub 1.0.0.exe`** na seção **Assets**.
+2. Baixe o arquivo **`PokeIdle Hub.exe`** mais recente na seção **Assets**.
 3. Execute o arquivo (versão portátil, não requer instalação) e faça login nas suas contas.
 
 ---
