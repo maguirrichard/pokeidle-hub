@@ -61,6 +61,7 @@ npm run build
 ├── preload.js       # Hook de WebSocket, reconstrução de estado delta e simulador de hunts
 ├── render.js        # Gerenciador de layouts, abas, zoom, mute e webviews isolados
 ├── automations.js   # Lógica das automações via Socket, Radar de Hunt e Histórico
+├── ritmo.js         # Arquivo cópia da extensão oficial /Hunt que contém "o ritmo das hunts pelo simulador do jogo, mapa por mapa"
 ├── index.html       # Interface principal e modais de configuração
 ├── style.css        # Estilização escura (Dark UI) e responsividade da grade
 └── package.json     # Dependências e configuração do electron-builder
