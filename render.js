@@ -3,6 +3,16 @@
  * 1. CONFIGURAÇÕES GLOBAIS E PERSISTÊNCIA DE LAYOUT
  * ============================================================================
  */
+const fs = require("fs");
+const path = require("path");
+
+let RITMO_JS_CODE = "";
+try {
+  RITMO_JS_CODE = fs.readFileSync(path.join(__dirname, "ritmo.js"), "utf8");
+} catch (e) {
+  console.warn("ritmo.js não encontrado:", e.message);
+}
+
 const GAME_URL = "https://pokeidle.io";
 const TOTAL_ACCOUNTS = 4;
 const STORAGE_KEY_LAYOUT = "pokeidle_hub_layout_state_v1";
@@ -176,11 +186,23 @@ function createGameSlot(index) {
 
   mainGrid.appendChild(slot);
 
-  // Reaplica automaticamente o zoom salvo assim que a página terminar de carregar
+  // Reaplica automaticamente o zoom salvo e injeta o ritmo.js uma única vez ao carregar
   const wvEl = document.getElementById(`wv-${index}`);
   wvEl.addEventListener("dom-ready", () => {
     if (zoomLevels[index] && zoomLevels[index] !== 1.0) {
       wvEl.setZoomFactor(zoomLevels[index]);
+    }
+    if (RITMO_JS_CODE) {
+      wvEl
+        .executeJavaScript(
+          `
+        ${RITMO_JS_CODE}
+        if (window.__pokeidleHub && window.__pokeidleHunt?.ritmo) {
+          window.__pokeidleHub.ritmo = window.__pokeidleHunt.ritmo;
+        }
+      `,
+        )
+        .catch(() => {});
     }
   });
 
