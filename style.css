@@ -1,7 +1,6 @@
 /* ==========================================================================
    1. CONFIGURAÇÕES GERAIS E RESET
    ========================================================================== */
-
 * {
   box-sizing: border-box;
   margin: 0;
@@ -14,11 +13,17 @@ body {
   height: 100vh;
   background-color: #0b1116;
   color: #e2e8f0;
-  overflow: hidden; /* Evita barras de rolagem na janela principal */
+  overflow: hidden;
+}
+
+.subtitle {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
 }
 
 /* ==========================================================================
-   2. BARRA LATERAL (SIDEBAR) E BOTÃO DE RECOLHER ELEGANTE
+   2. BARRA LATERAL (SIDEBAR) E BOTÃO DE RECOLHER
    ========================================================================== */
 .sidebar {
   width: 240px;
@@ -34,12 +39,10 @@ body {
   transition: all 0.2s ease;
 }
 
-/* Quando recolhida, a barra lateral some completamente da tela */
 .sidebar.collapsed {
   display: none !important;
 }
 
-/* Botão elegante no topo da barra lateral para recolher */
 .hide-sidebar-btn {
   background: transparent;
   border: 1px solid #1e293b;
@@ -61,7 +64,6 @@ body {
   color: #f8fafc;
 }
 
-/* Botão discreto e elegante no canto inferior esquerdo quando a barra está oculta */
 .floating-sidebar-btn {
   position: fixed;
   bottom: 16px;
@@ -117,7 +119,6 @@ body {
   letter-spacing: 0.5px;
 }
 
-/* Botões de alternância de grade */
 .mode-switch {
   display: flex;
   background: #0b1116;
@@ -224,19 +225,16 @@ body {
   background: #080c10;
 }
 
-/* 1 Tela ativa (ou Modo Foco) -> Ocupa 100% da tela */
 .layout-1 {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;
 }
 
-/* 2 Telas ativas -> Lado a lado (como 2 celulares) */
 .layout-2 {
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr;
 }
 
-/* 3 Telas ativas -> 2 em cima lado a lado + 1 centralizada no meio embaixo */
 .layout-3 {
   grid-template-columns: repeat(4, 1fr);
   grid-template-rows: 1fr 1fr;
@@ -250,13 +248,11 @@ body {
   grid-column: 2 / 4;
 }
 
-/* 4 Telas ativas -> Grade 2x2 clássica */
 .layout-4 {
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
 }
 
-/* Mensagem caso o usuário feche todas as 4 telas */
 .empty-state {
   display: flex;
   align-items: center;
@@ -279,8 +275,6 @@ body {
   overflow: hidden;
 }
 
-/* IMPORTANTE: 'display: none' esconde o elemento visualmente, mas mantém 
-   o <webview> ativo na memória RAM sem desconectar o jogo */
 .slot.hidden {
   display: none;
 }
@@ -332,14 +326,20 @@ body {
   color: #ffffff;
 }
 
-/* Faz o mini-navegador preencher todo o espaço restante do slot */
+.slot-actions button.auto-active-btn {
+  background: #065f46;
+  color: #34d399;
+  font-weight: 600;
+}
+
 webview {
   flex: 1;
   width: 100%;
   height: 100%;
 }
+
 /* ==========================================================================
-   5. PAINEL DE AUTOMAÇÕES NA BARRA LATERAL
+   5. PAINÉIS E MODAIS DE AUTOMAÇÕES
    ========================================================================== */
 .auto-panel {
   background: #16202a;
@@ -403,9 +403,6 @@ webview {
   text-align: center;
 }
 
-/* ==========================================================================
-   6. POPUP (MODAL) DE AUTOMAÇÕES INDEPENDENTES POR CONTA
-   ========================================================================== */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -466,15 +463,8 @@ webview {
   gap: 14px;
 }
 
-/* Destaque no botão 🤖 Auto da aba quando há automação rodando nela */
-.slot-actions button.auto-active-btn {
-  background: #065f46;
-  color: #34d399;
-  font-weight: 600;
-}
-
 /* ==========================================================================
-   7. MODO ABAS (ESTILO NAVEGADOR NO TOPO)
+   6. MODO ABAS (ESTILO NAVEGADOR NO TOPO)
    ========================================================================== */
 .content-wrapper {
   flex: 1;
@@ -563,7 +553,7 @@ webview {
 }
 
 /* ==========================================================================
-   8. MODAL DE HISTÓRICO DE POKÉMONS QUALIFICADOS
+   7. MODAL DE HISTÓRICO DE POKÉMONS QUALIFICADOS
    ========================================================================== */
 .history-filters {
   display: flex;
@@ -635,20 +625,7 @@ webview {
 }
 
 /* ==========================================================================
-   9. RADAR DE MELHOR HUNT
-   ========================================================================== */
-.radar-panel.has-suggestion {
-  border-color: #10b981;
-  background: #102a25;
-}
-
-.slot-actions button.hunt-alert-btn {
-  border: 1px solid #f59e0b;
-  color: #fcd34d;
-}
-
-/* ==========================================================================
-   10. TABELA DE RANKING DE HUNTS (/HUNT)
+   8. TABELA DE RANKING DE HUNTS (🧭 HUNT) E REGIÃO
    ========================================================================== */
 .hunt-table {
   width: 100%;
@@ -676,6 +653,18 @@ webview {
 
 .hunt-table tr.current-hunt-row td {
   background: rgba(16, 185, 129, 0.12);
+}
+
+.region-badge {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.28);
 }
 
 .risk-badge {
@@ -716,7 +705,7 @@ webview {
 }
 
 /* ==========================================================================
-   11. BANNER DO TIPO DO DIA E SPRITES DOS POKÉMONS
+   9. BANNER DO TIPO DO DIA E SPRITES DOS POKÉMONS
    ========================================================================== */
 .season-bar {
   display: flex;

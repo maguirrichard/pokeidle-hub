@@ -67,14 +67,13 @@
 
     <!-- MODAL 1: RANKING DE HUNTS (BOTÃO 🧭 HUNT) -->
     <div class="modal-overlay hidden" id="huntModalOverlay">
-      <div class="modal-box" style="width: 720px; max-width: 95vw">
+      <div class="modal-box" style="width: 760px; max-width: 95vw">
         <div class="modal-header">
           <span id="huntModalTitle">🧭 Onde Caçar? — Poké Idle 1</span>
           <button class="modal-close-btn" id="btnCloseHuntModal">✕</button>
         </div>
 
         <div class="modal-body" style="max-height: 80vh; overflow-y: auto">
-          <!-- Barra de Tipo do Dia + Simulador -->
           <div class="season-bar">
             <div id="huntSeasonBanner" class="season-info">
               📅 Dia Sazonal: carregando...
@@ -139,7 +138,6 @@
         </div>
       </div>
     </div>
-
     <!-- MODAL 2: AUTOMAÇÕES POR CONTA (BOTÃO 🤖 AUTO) -->
     <div class="modal-overlay hidden" id="autoModalOverlay">
       <div class="modal-box">
@@ -150,7 +148,7 @@
 
         <div class="modal-body" style="max-height: 82vh; overflow-y: auto">
           <!-- Bloco 0: Auto-Hunt Inteligente -->
-          <div class="auto-panel radar-panel" id="autoHuntPanel">
+          <div class="auto-panel" id="autoHuntPanel">
             <div class="section-label" style="color: #34d399">
               🧭 Auto-Hunt Inteligente
             </div>
@@ -213,7 +211,18 @@
 
           <!-- Bloco 2: Poções -->
           <div class="auto-panel">
-            <div class="section-label">Auto-Poção (Por HP)</div>
+            <div class="section-label">Auto-Poção (HP)</div>
+            <label class="auto-field">
+              <span>Poção Alvo:</span>
+              <select id="modal-pot-tier">
+                <option value="auto">Automática (Proporcional ao HP)</option>
+                <option value="best">Sempre a Mais Forte Disponível</option>
+                <option value="0">1ª Poção (Básica)</option>
+                <option value="1">2ª Poção (Super)</option>
+                <option value="2">3ª Poção (Hyper)</option>
+                <option value="3">4ª Poção (Max / Full)</option>
+              </select>
+            </label>
             <div class="auto-row">
               <label class="auto-field">
                 <span>Se menor que:</span>
@@ -263,7 +272,8 @@
         </div>
       </div>
     </div>
-    <!-- MODAL 3: HISTÓRICO DE POKÉMONS QUALIFICADOS POR CONTA (BOTÃO 📋) -->
+
+    <!-- MODAL 3: HISTÓRICO DE POKÉMONS QUALIFICADOS POR CONTA -->
     <div class="modal-overlay hidden" id="historyModalOverlay">
       <div class="modal-box" style="width: 540px">
         <div class="modal-header">

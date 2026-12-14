@@ -5,23 +5,14 @@ const BALL_ID_MAP = {
   b4: { id: 4, name: "Ultra Ball" },
 };
 
-const fs = require("fs");
-const path = require("path");
-let RITMO_JS_CODE = "";
-try {
-  RITMO_JS_CODE = fs.readFileSync(path.join(__dirname, "ritmo.js"), "utf8");
-} catch (e) {
-  console.warn("ritmo.js não encontrado:", e.message);
-}
-
-const STORAGE_KEY_AUTOS = "pokeidle_hub_auto_configs_v3";
+const STORAGE_KEY_AUTOS = "pokeidle_hub_auto_configs_v4";
 
 function createDefaultAccountConfig() {
   return {
     busy: false,
     autoHuntActive: false,
-    huntOrder: "xp", // 'xp' | 'ouro' | 'abates'
-    huntMaxRisk: 50, // 25 | 50 | 85 | 999
+    huntOrder: "xp",
+    huntMaxRisk: 50,
     autoHuntStatusText: "Status: Desativado",
     ballActive: false,
     ballType: "b4",
@@ -29,6 +20,7 @@ function createDefaultAccountConfig() {
     ballBuy: 500,
     ballStatusText: "Status: Desativado",
     potActive: false,
+    potTier: "auto", // 'auto' | 'best' | '0' | '1' | '2' | '3'
     potMin: 30,
     potBuy: 200,
     potStatusText: "Status: Desativado",
@@ -75,6 +67,14 @@ function saveAutoConfigs() {
 
 const accountAutos = loadAutoConfigs();
 
+// Travas anti-compra duplicada (evita loop de compra quando o servidor demora a confirmar o pacote delta)
+const purchaseLocks = {
+  1: { ballUntil: 0, lastBallStock: -1, potUntil: 0, lastPotStock: -1 },
+  2: { ballUntil: 0, lastBallStock: -1, potUntil: 0, lastPotStock: -1 },
+  3: { ballUntil: 0, lastBallStock: -1, potUntil: 0, lastPotStock: -1 },
+  4: { ballUntil: 0, lastBallStock: -1, potUntil: 0, lastPotStock: -1 },
+};
+
 const evaluatedPokemonIds = {
   1: new Set(),
   2: new Set(),
@@ -113,6 +113,7 @@ const modalBallBuy = document.getElementById("modal-ball-buy");
 const btnToggleBallAuto = document.getElementById("btnToggleBallAuto");
 const autoBallStatus = document.getElementById("autoBallStatus");
 
+const modalPotTier = document.getElementById("modal-pot-tier");
 const modalPotMin = document.getElementById("modal-pot-min");
 const modalPotBuy = document.getElementById("modal-pot-buy");
 const btnTogglePotAuto = document.getElementById("btnTogglePotAuto");
@@ -225,15 +226,6 @@ async function renderHuntModalTable() {
     '<div class="subtitle" style="padding:16px;text-align:center;">Simulando hunts para o Pokémon ativo...</div>';
 
   try {
-    if (RITMO_JS_CODE) {
-      await webview.executeJavaScript(`
-        if (window.__pokeidleHub && !window.__pokeidleHub.ritmo) {
-          ${RITMO_JS_CODE}
-          window.__pokeidleHub.ritmo = window.__pokeidleHunt?.ritmo || null;
-        }
-      `);
-    }
-
     const overrideArg = currentHuntDayOverride
       ? JSON.stringify(currentHuntDayOverride)
       : "null";
@@ -248,7 +240,6 @@ async function renderHuntModalTable() {
       return;
     }
 
-    // Atualiza Banner do Tipo do Dia + Shield do Novato
     if (huntSeasonBanner && data.diaSazonal) {
       const ds = data.diaSazonal;
       const tipoLabel = ds.tipoAplicado || "Nenhum (Dia Comum)";
@@ -265,14 +256,13 @@ async function renderHuntModalTable() {
       }
     }
 
-    // Busca e recorta os sprites oficiais dos Pokémons das hunts exibidas
     await fetchSpritesFromWebview(
       webview,
       data.topList.map((h) => h.looktype),
     );
 
     huntModalCurrentInfo.innerHTML = data.atual
-      ? `Atual: <b style="color:#34d399;">${data.atual.nome}</b> (Nv ${data.atual.nivel})`
+      ? `Atual: <b style="color:#34d399;">${data.atual.nome}</b> (Nv ${data.atual.nivel} · ${data.atual.regiao})`
       : "Fora de hunt";
 
     const renderRiskBadge = (h) => {
@@ -339,7 +329,8 @@ async function renderHuntModalTable() {
             <div class="hunt-cell-with-sprite">
               ${renderSpriteImg(h.looktype, 30)}
               <div>
-                <b>${h.nome}</b> <span style="color:#94a3b8;font-size:11px;">(Nv ${h.nivel})</span>
+                <div><b>${h.nome}</b> <span style="color:#94a3b8;font-size:11px;">(Nv ${h.nivel})</span></div>
+                <span class="region-badge">📍 ${h.regiao || "Mapa"}</span>
               </div>
             </div>
           </td>
@@ -362,7 +353,7 @@ async function renderHuntModalTable() {
       <table class="hunt-table">
         <thead>
           <tr>
-            <th>Hunt</th>
+            <th>Hunt / Região</th>
             ${headersHtml}
             <th></th>
           </tr>
@@ -413,6 +404,7 @@ function openAutoModal(slot) {
   modalBallType.value = cfg.ballType;
   modalBallMin.value = cfg.ballMin;
   modalBallBuy.value = cfg.ballBuy;
+  modalPotTier.value = cfg.potTier || "auto";
   modalPotMin.value = cfg.potMin;
   modalPotBuy.value = cfg.potBuy;
   if (modalAutoSellTrash) modalAutoSellTrash.checked = !!cfg.autoSellTrash;
@@ -424,6 +416,7 @@ function openAutoModal(slot) {
 btnCloseAutoModal.addEventListener("click", () =>
   autoModalOverlay.classList.add("hidden"),
 );
+
 autoModalOverlay.addEventListener("click", (e) => {
   if (e.target === autoModalOverlay) autoModalOverlay.classList.add("hidden");
 });
@@ -432,6 +425,7 @@ modalHuntOrder.addEventListener("change", () => {
   accountAutos[currentModalSlot].huntOrder = modalHuntOrder.value;
   saveAutoConfigs();
 });
+
 modalHuntMaxRisk.addEventListener("change", () => {
   accountAutos[currentModalSlot].huntMaxRisk =
     Number(modalHuntMaxRisk.value) || 50;
@@ -450,22 +444,45 @@ btnToggleAutoHunt.addEventListener("click", () => {
 
 modalBallType.addEventListener("change", () => {
   accountAutos[currentModalSlot].ballType = modalBallType.value;
+  purchaseLocks[currentModalSlot].ballUntil = 0;
   saveAutoConfigs();
 });
+
 modalBallMin.addEventListener("input", () => {
-  accountAutos[currentModalSlot].ballMin = Number(modalBallMin.value) || 1;
+  accountAutos[currentModalSlot].ballMin = Math.max(
+    1,
+    Number(modalBallMin.value) || 1,
+  );
   saveAutoConfigs();
 });
+
 modalBallBuy.addEventListener("input", () => {
-  accountAutos[currentModalSlot].ballBuy = Number(modalBallBuy.value) || 1;
+  accountAutos[currentModalSlot].ballBuy = Math.max(
+    1,
+    Number(modalBallBuy.value) || 1,
+  );
   saveAutoConfigs();
 });
+
+modalPotTier.addEventListener("change", () => {
+  accountAutos[currentModalSlot].potTier = modalPotTier.value;
+  purchaseLocks[currentModalSlot].potUntil = 0;
+  saveAutoConfigs();
+});
+
 modalPotMin.addEventListener("input", () => {
-  accountAutos[currentModalSlot].potMin = Number(modalPotMin.value) || 1;
+  accountAutos[currentModalSlot].potMin = Math.max(
+    1,
+    Number(modalPotMin.value) || 1,
+  );
   saveAutoConfigs();
 });
+
 modalPotBuy.addEventListener("input", () => {
-  accountAutos[currentModalSlot].potBuy = Number(modalPotBuy.value) || 1;
+  accountAutos[currentModalSlot].potBuy = Math.max(
+    1,
+    Number(modalPotBuy.value) || 1,
+  );
   saveAutoConfigs();
 });
 
@@ -479,6 +496,7 @@ if (modalAutoSellTrash) {
 btnToggleBallAuto.addEventListener("click", () => {
   const cfg = accountAutos[currentModalSlot];
   cfg.ballActive = !cfg.ballActive;
+  purchaseLocks[currentModalSlot].ballUntil = 0;
   cfg.ballStatusText = cfg.ballActive
     ? "Monitorando via Socket..."
     : "Status: Desativado";
@@ -489,6 +507,7 @@ btnToggleBallAuto.addEventListener("click", () => {
 btnTogglePotAuto.addEventListener("click", () => {
   const cfg = accountAutos[currentModalSlot];
   cfg.potActive = !cfg.potActive;
+  purchaseLocks[currentModalSlot].potUntil = 0;
   cfg.potStatusText = cfg.potActive
     ? "Monitorando via Socket..."
     : "Status: Desativado";
@@ -571,7 +590,6 @@ historyModalOverlay.addEventListener("click", (e) => {
 });
 
 btnClearHistory.addEventListener("click", () => {
-  // Limpa apenas os registros da conta aberta no modal
   qualifiedHistory = qualifiedHistory.filter(
     (item) => item.slot !== currentHistorySlot,
   );
@@ -685,15 +703,6 @@ async function runAutoHuntWS(slot, webview, cfg) {
   const order = cfg.huntOrder || "xp";
   const maxRisk = Number(cfg.huntMaxRisk) || 50;
 
-  if (RITMO_JS_CODE) {
-    await webview.executeJavaScript(`
-      if (window.__pokeidleHub && !window.__pokeidleHub.ritmo) {
-        ${RITMO_JS_CODE}
-        window.__pokeidleHub.ritmo = window.__pokeidleHunt?.ritmo || null;
-      }
-    `);
-  }
-
   const res = await webview.executeJavaScript(`
     (async function() {
       const Hub = window.__pokeidleHub;
@@ -732,115 +741,209 @@ async function runAutoHuntWS(slot, webview, cfg) {
   if (currentModalSlot === slot) syncModalUI();
 }
 
-// --- 1. AUTO-POKÉBOLA VIA WEBSOCKET ---
+// --- 1. AUTO-POKÉBOLA BLINDADO CONTRA LOOP INFINITO ---
 async function runBallAutomationWS(slot, webview, cfg) {
   const ballMeta = BALL_ID_MAP[cfg.ballType];
   if (!ballMeta) return;
 
+  const lock = purchaseLocks[slot];
+  const now = Date.now();
+  const minTarget = Math.max(1, Number(cfg.ballMin) || 1);
+  const buyBatch = Math.max(1, Number(cfg.ballBuy) || 1);
+
   const res = await webview.executeJavaScript(`
     (function() {
       const Hub = window.__pokeidleHub;
-      if (!Hub || !Hub.eu || !Hub.welcome) return { status: "waiting_ws" };
+      if (!Hub || !Hub.eu || !Hub.welcome || !Hub.eu.balls) return { status: "waiting_ws" };
 
       const ballId = ${ballMeta.id};
-      const stock = Number(Hub.eu.balls?.[ballId]) || 0;
-      if (stock >= ${cfg.ballMin}) return { status: "ok", stock };
+      const rawVal = Hub.eu.balls[ballId] ?? Hub.eu.balls[String(ballId)];
+      if (rawVal === undefined || rawVal === null) return { status: "waiting_balls" };
 
-      const info = (Hub.welcome.catalogoBolas || []).find(b => b.id === ballId);
+      const stock = Number(rawVal) || 0;
+      const info = (Hub.welcome.catalogoBolas || []).find(b => Number(b.id) === ballId);
       const price = Number(info?.priceGold) || 0;
-      if (price <= 0) return { status: "no_price" };
-
       const gold = Number(Hub.eu.gold) || 0;
-      const maxAfford = Math.floor(gold / price);
-      const qty = Math.min(${cfg.ballBuy}, maxAfford);
-      if (qty < 1) return { status: "no_gold", stock };
 
-      const sent = Hub.enviar({ t: "shop.buy", kind: "ball", id: ballId, qty });
-      return sent ? { status: "bought", qty, stock } : { status: "rate_limit", stock };
+      return { status: "checked", stock, price, gold };
     })();
   `);
 
-  if (!res) return;
-  if (res.status === "ok") cfg.ballStatusText = `Estoque OK (${res.stock})`;
-  else if (res.status === "bought")
-    cfg.ballStatusText = `⚡ +${res.qty} compradas via Socket!`;
-  else if (res.status === "no_gold")
-    cfg.ballStatusText = `Ouro insuficiente (Estoque: ${res.stock})`;
+  if (!res || res.status !== "checked") return;
+
+  if (lock.lastBallStock >= 0 && res.stock > lock.lastBallStock) {
+    lock.ballUntil = 0;
+  }
+  lock.lastBallStock = res.stock;
+
+  if (res.stock >= minTarget) {
+    lock.ballUntil = 0;
+    cfg.ballStatusText = `Estoque OK (${formatNum(res.stock)})`;
+    if (currentModalSlot === slot) syncModalUI();
+    return;
+  }
+
+  if (now < lock.ballUntil) {
+    const secs = Math.ceil((lock.ballUntil - now) / 1000);
+    cfg.ballStatusText = `⏳ Confirmando compra (${secs}s)... Estoque: ${formatNum(res.stock)}`;
+    if (currentModalSlot === slot) syncModalUI();
+    return;
+  }
+
+  if (res.price <= 0) return;
+
+  const maxAfford = Math.floor(res.gold / res.price);
+  const qty = Math.min(buyBatch, maxAfford);
+  if (qty < 1) {
+    cfg.ballStatusText = `Ouro insuficiente (Estoque: ${formatNum(res.stock)})`;
+    if (currentModalSlot === slot) syncModalUI();
+    return;
+  }
+
+  lock.ballUntil = now + 12000;
+
+  const sent = await webview.executeJavaScript(
+    `window.__pokeidleHub ? window.__pokeidleHub.enviar({ t: "shop.buy", kind: "ball", id: ${ballMeta.id}, qty: ${qty} }) : false`,
+  );
+
+  if (sent) {
+    cfg.ballStatusText = `⚡ +${formatNum(qty)} ${ballMeta.name} enviadas!`;
+  } else {
+    lock.ballUntil = now + 3000;
+  }
   if (currentModalSlot === slot) syncModalUI();
 }
 
-// --- 2. AUTO-POÇÃO INTELIGENTE POR HP MÁXIMO DO POKÉMON ATIVO ---
+// --- 2. AUTO-POÇÃO COMPLETO (TODAS AS POÇÕES DE HP + ESCOLHA AUTOMÁTICA/MANUAL) ---
 async function runPotionAutomationWS(slot, webview, cfg) {
+  const lock = purchaseLocks[slot];
+  const now = Date.now();
+  const minTarget = Math.max(1, Number(cfg.potMin) || 1);
+  const buyBatch = Math.max(1, Number(cfg.potBuy) || 1);
+  const tierMode = String(cfg.potTier || "auto");
+
   const res = await webview.executeJavaScript(`
     (async function() {
       const Hub = window.__pokeidleHub;
-      if (!Hub || !Hub.eu || !Hub.welcome) return { status: "waiting_ws" };
+      if (!Hub || !Hub.eu || !Hub.welcome || !Hub.eu.items) return { status: "waiting_ws" };
 
       const jogo = await Hub.carregarJogo();
-      const heals = (jogo.itens || [])
-        .filter(i => i.category === "heal" && Number(i.npcPrice) > 0)
-        .map(i => {
-          // Lê quanto a poção cura (seja por propriedade numérica ou pelo nome/preço)
-          const healVal = Number(i.healAmount ?? i.heal ?? i.hp ?? i.amount ?? 0);
-          return { ...i, healVal };
+      const hpPotions = (jogo.itens || [])
+        .filter(i => {
+          if (Number(i.npcPrice) <= 0) return false;
+          const cat = String(i.category || '').toLowerCase();
+          const name = String(i.name || '').toLowerCase();
+          const idStr = String(i.id || '').toLowerCase();
+          const isReviveOrStatus = /revive|antidote|paralyz|burn|ice|awakening|full heal|sacred|ether|elixir|berry|candy/i.test(name + ' ' + idStr);
+          if (isReviveOrStatus) return false;
+          return cat === 'heal' || /potion|po[cç][aã]o|full restore/i.test(name);
         })
-        .sort((a, b) => Number(a.npcPrice) - Number(b.npcPrice));
+        .map(i => {
+          let healVal = Number(i.healAmount ?? i.heal ?? i.hp ?? i.amount ?? i.restore ?? 0);
+          if (healVal <= 0) {
+            const txt = String(i.description ?? i.desc ?? i.name ?? '');
+            const match = txt.match(/(\\d{2,5})\\s*(hp|vida|pv)/i) || txt.match(/(\\d{2,5})/);
+            if (match) healVal = Number(match[1]) || 0;
+          }
+          const isFull = /max|full|completa|total/i.test(String(i.name || ''));
+          return { ...i, healVal: isFull && healVal <= 0 ? 999999 : healVal, isFull };
+        })
+        .sort((a, b) => {
+          if (a.healVal !== b.healVal && a.healVal > 0 && b.healVal > 0) return a.healVal - b.healVal;
+          return Number(a.npcPrice) - Number(b.npcPrice);
+        });
 
-      if (!heals.length) return { status: "no_catalog" };
+      if (!hpPotions.length) return { status: "no_catalog" };
 
-      // Descobre o HP máximo de combate do Pokémon ativo
       const pk = (Hub.eu.pokemons ?? []).find(p => p.id === Hub.eu.activeId);
       const maxHp = pk
         ? (pk.maxHp ?? Math.max(24, Math.round((pk.stats?.hp || 20) * 12)))
         : 500;
 
-      // Escolhe a poção ideal: a menor que cubra pelo menos 65% do HP máximo (sem desperdiçar cura excessiva)
-      // Se nenhuma tiver healVal mapeado no JSON, usa faixas de HP padrão do PokeIdle
-      let targetPot = heals[0];
-      const hasHealData = heals.some(h => h.healVal > 0);
+      let targetPot = hpPotions[hpPotions.length - 1];
+      const mode = ${JSON.stringify(tierMode)};
 
-      if (hasHealData) {
-        targetPot = heals.find(h => h.healVal >= maxHp * 0.65) || heals[heals.length - 1];
+      if (mode === 'best') {
+        targetPot = hpPotions[hpPotions.length - 1];
+      } else if (/^\\d+$/.test(mode)) {
+        const idx = Math.min(Number(mode), hpPotions.length - 1);
+        targetPot = hpPotions[idx];
       } else {
-        // Fallback por faixa de HP máximo (Potion -> Super -> Hyper -> Max/Full)
-        if (maxHp <= 350) targetPot = heals[0];
-        else if (maxHp <= 1000) targetPot = heals[Math.min(1, heals.length - 1)];
-        else if (maxHp <= 2500) targetPot = heals[Math.min(2, heals.length - 1)];
-        else targetPot = heals[heals.length - 1];
+        const hasRealValues = hpPotions.some(p => p.healVal > 0 && !p.isFull);
+        if (hasRealValues) {
+          targetPot = hpPotions.find(p => p.healVal >= maxHp * 0.6) || hpPotions[hpPotions.length - 1];
+        } else {
+          const step = Math.min(
+            hpPotions.length - 1,
+            Math.floor((maxHp / 1800) * hpPotions.length)
+          );
+          targetPot = hpPotions[step];
+        }
       }
 
-      const stock = Number(Hub.eu.items?.[targetPot.id]) || 0;
-      if (stock >= ${cfg.potMin}) return { status: "ok", stock, name: targetPot.name, maxHp };
-
+      const stock = Number(Hub.eu.items[targetPot.id] ?? Hub.eu.items[String(targetPot.id)]) || 0;
+      const price = Number(targetPot.npcPrice) || 0;
       const gold = Number(Hub.eu.gold) || 0;
-      const maxAfford = Math.floor(gold / Number(targetPot.npcPrice));
-      const qty = Math.min(${cfg.potBuy}, maxAfford);
-      if (qty < 1) return { status: "no_gold", stock, name: targetPot.name, maxHp };
 
-      const sent = Hub.enviar({ t: "shop.buy", kind: "item", id: targetPot.id, qty });
-      return sent
-        ? { status: "bought", qty, name: targetPot.name, maxHp }
-        : { status: "rate_limit", stock, name: targetPot.name, maxHp };
+      return {
+        status: "checked",
+        potId: targetPot.id,
+        name: targetPot.name,
+        stock,
+        price,
+        gold,
+        maxHp
+      };
     })();
   `);
 
-  if (!res) return;
-  if (res.status === "ok")
-    cfg.potStatusText = `OK: ${res.stock}× ${res.name} (HP: ${res.maxHp})`;
-  else if (res.status === "bought")
-    cfg.potStatusText = `⚡ +${res.qty} ${res.name} (HP: ${res.maxHp})!`;
-  else if (res.status === "no_gold")
-    cfg.potStatusText = `Ouro insuficiente (${res.name}: ${res.stock})`;
+  if (!res || res.status !== "checked") return;
+
+  if (lock.lastPotStock >= 0 && res.stock > lock.lastPotStock) {
+    lock.potUntil = 0;
+  }
+  lock.lastPotStock = res.stock;
+
+  if (res.stock >= minTarget) {
+    lock.potUntil = 0;
+    cfg.potStatusText = `OK: ${formatNum(res.stock)}× ${res.name} (HP: ${res.maxHp})`;
+    if (currentModalSlot === slot) syncModalUI();
+    return;
+  }
+
+  if (now < lock.potUntil) {
+    const secs = Math.ceil((lock.potUntil - now) / 1000);
+    cfg.potStatusText = `⏳ Confirmando ${res.name} (${secs}s)... Estoque: ${formatNum(res.stock)}`;
+    if (currentModalSlot === slot) syncModalUI();
+    return;
+  }
+
+  if (res.price <= 0) return;
+
+  const maxAfford = Math.floor(res.gold / res.price);
+  const qty = Math.min(buyBatch, maxAfford);
+  if (qty < 1) {
+    cfg.potStatusText = `Ouro insuficiente (${res.name}: ${formatNum(res.stock)})`;
+    if (currentModalSlot === slot) syncModalUI();
+    return;
+  }
+
+  lock.potUntil = now + 12000;
+
+  const sent = await webview.executeJavaScript(
+    `window.__pokeidleHub ? window.__pokeidleHub.enviar({ t: "shop.buy", kind: "item", id: ${JSON.stringify(res.potId)}, qty: ${qty} }) : false`,
+  );
+
+  if (sent) {
+    cfg.potStatusText = `⚡ +${formatNum(qty)} ${res.name} (HP: ${res.maxHp})!`;
+  } else {
+    lock.potUntil = now + 3000;
+  }
   if (currentModalSlot === slot) syncModalUI();
 }
 
-// --- 3. TRIAGEM DE CAPTURAS + AUTO-VENDA DE LIXO (BLINDADA) ---
-const accountBaselinePokemonIds = {
-  1: null,
-  2: null,
-  3: null,
-  4: null,
-};
+// --- 3. TRIAGEM DE CAPTURAS + AUTO-VENDA DE LIXO ---
+const accountBaselinePokemonIds = { 1: null, 2: null, 3: null, 4: null };
 const sellAttemptCounts = {
   1: new Map(),
   2: new Map(),
@@ -860,7 +963,6 @@ async function runCaptureAutomation(slot, webview, cfg) {
       const Hub = window.__pokeidleHub;
       if (!Hub || !Hub.eu || !Array.isArray(Hub.eu.pokemons)) return { status: "waiting_ws" };
 
-      // Na 1ª leitura da sessão, fotografa todos os Pokémons já existentes (Coleção + Depot antigo)
       if (${isFirstScan}) {
         return {
           status: "baseline_captured",
@@ -871,7 +973,6 @@ async function runCaptureAutomation(slot, webview, cfg) {
       const baselineSet = new Set(${JSON.stringify(baselineArray)});
       const alreadyChecked = new Set(${JSON.stringify(evaluatedArray)});
 
-      // Coleta todos os IDs protegidos pelo próprio jogo (Equipe + Coleção + Travados)
       const protectedIds = new Set();
       if (Array.isArray(Hub.eu.automation?.pokemonTravado)) {
         Hub.eu.automation.pokemonTravado.forEach(id => protectedIds.add(String(id)));
@@ -883,8 +984,6 @@ async function runCaptureAutomation(slot, webview, cfg) {
         });
       }
 
-
-      // Pega apenas Pokémons NOVOS (capturados após abrir o Hub), fora da equipe e fora da Coleção
       const candidates = [...Hub.eu.pokemons].reverse();
       const target = candidates.find(p => {
         const idStr = String(p.id);
@@ -899,7 +998,6 @@ async function runCaptureAutomation(slot, webview, cfg) {
 
       if (!target) return { status: "idle" };
 
-      // Aguarda 3.5s após a captura para o servidor liberar o Pokémon da animação
       const ageMs = Date.now() - (Number(target.caughtAt) || 0);
       if (target.caughtAt && ageMs < 3500) {
         return { status: "waiting_animation", name: target.nome };
@@ -962,7 +1060,7 @@ async function runCaptureAutomation(slot, webview, cfg) {
         if (!sold) return { status: "rate_limit" };
       }
 
-            return {
+      return {
         status: "evaluated",
         key: String(target.id),
         name: target.nome,
@@ -991,7 +1089,6 @@ async function runCaptureAutomation(slot, webview, cfg) {
     cfg.captureStatusText = "⚡ Aguardando novas capturas...";
   } else if (result.status === "evaluated") {
     if (result.sold) {
-      // Permite até 2 tentativas de venda (caso o 1º envio ocorra durante a animação) e depois encerra
       const attempts = (sellAttemptCounts[slot].get(result.key) || 0) + 1;
       sellAttemptCounts[slot].set(result.key, attempts);
       if (attempts >= 2) {

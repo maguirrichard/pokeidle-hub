@@ -10,7 +10,7 @@ const INJECTED_SCRIPT = `
     welcome: null,
     eu: null,
     jogo: null,
-    ritmo: null,
+    ritmo: root.__pokeidleHunt?.ritmo || null,
     desvioRelogio: 0,
     ultimoServidorAgora: null,
     vivos: new Map(),
@@ -209,7 +209,7 @@ const INJECTED_SCRIPT = `
     return promessaJogo;
   };
 
-  // 5.1 Extrator oficial de Sprites do atlas do PokeIdle (/tracker/api/sprites)
+  // 5.1 Extrator oficial de Sprites do atlas do PokeIdle
   async function recortarSpriteAtlas({ img, x, y, w, h }) {
     const atlas = new Image();
     atlas.src = img;
@@ -252,19 +252,58 @@ const INJECTED_SCRIPT = `
         const { retratos = {} } = await r.json();
         await Promise.all(lote.map(async (lt) => {
           const dataUrl = retratos[lt]?.img ? await recortarSpriteAtlas(retratos[lt]).catch(() => null) : null;
-if (dataUrl) Hub.cacheSprites.set(lt, dataUrl);
-}));
-} catch (e) {
-console.warn('[Hub] Erro ao carregar sprites:', e);
-}
-}
-const mapa = {};
-for (const lt of ids) {
-if (Hub.cacheSprites.has(lt)) mapa[lt] = Hub.cacheSprites.get(lt);
-}
-return mapa;
-};
-  // 6. Simulador Oficial de Hunts (com suporte ao Dia Sazonal do servidor ou simulação manual)
+          if (dataUrl) Hub.cacheSprites.set(lt, dataUrl);
+        }));
+      } catch (e) {
+        console.warn('[Hub] Erro ao carregar sprites:', e);
+      }
+    }
+    const mapa = {};
+    for (const lt of ids) {
+      if (Hub.cacheSprites.has(lt)) mapa[lt] = Hub.cacheSprites.get(lt);
+    }
+    return mapa;
+  };
+
+  function formatarRegiaoHunt(h, espPrincipal) {
+    const raw = String(h.regiao ?? h.area ?? h.region ?? '').trim().toLowerCase();
+    const slug = String(h.slug ?? '').toLowerCase();
+    const dex = Number(espPrincipal?.dex ?? espPrincipal?.pokeId ?? 0);
+
+    const mapaNomes = {
+      kanto: 'Kanto', johto: 'Johto', hoenn: 'Hoenn', sinnoh: 'Sinnoh',
+      unova: 'Unova', kalos: 'Kalos', alola: 'Alola', galar: 'Galar',
+      hisui: 'Hisui', paldea: 'Paldea', outland: 'Outland', orre: 'Orre',
+      sevii: 'Ilhas Sevii'
+    };
+
+    if (raw && mapaNomes[raw]) return mapaNomes[raw];
+    if (raw) return raw.charAt(0).toUpperCase() + raw.slice(1);
+
+    if (slug.includes('outland') || h.outland) return 'Outland';
+    if (slug.endsWith('_hoenn')) return 'Hoenn';
+    if (slug.endsWith('_sinnoh')) return 'Sinnoh';
+    if (slug.endsWith('_unova')) return 'Unova';
+    if (slug.endsWith('_kalos')) return 'Kalos';
+    if (slug.endsWith('_alola')) return 'Alola';
+    if (slug.endsWith('_galar')) return 'Galar';
+    if (slug.endsWith('_hisui')) return 'Hisui';
+    if (slug.endsWith('_paldea')) return 'Paldea';
+
+    if (dex >= 1 && dex <= 151) return 'Kanto';
+    if (dex >= 152 && dex <= 251) return 'Johto';
+    if (dex >= 252 && dex <= 386) return 'Hoenn';
+    if (dex >= 387 && dex <= 493) return 'Sinnoh';
+    if (dex >= 494 && dex <= 649) return 'Unova';
+    if (dex >= 650 && dex <= 721) return 'Kalos';
+    if (dex >= 722 && dex <= 809) return 'Alola';
+    if (dex >= 810 && dex <= 905) return 'Galar / Hisui';
+    if (dex >= 906) return 'Paldea';
+
+    return 'Mapa Geral';
+  }
+
+  // 6. Simulador Oficial de Hunts
   Hub.avaliarHunts = async function(ordem = 'xp', tipoOverride = null) {
     if (!Hub.welcome || !Hub.eu) return null;
     const jogo = await Hub.carregarJogo();
@@ -286,7 +325,6 @@ return mapa;
       return v === 0 || v === 1 ? v : v > 1 ? 1 + (v - 1) * fatorHunt : v / fatorHunt;
     };
 
-    // Bônus de XP do servidor (eu.bonusXp) ou fallback
     let multXpPk = 1;
     if (eu.bonusXp && Array.isArray(eu.bonusXp.partes)) {
       const fator = (x, k) => Number(x?.[k]) || 1;
@@ -297,7 +335,6 @@ return mapa;
       multXpPk = mod.analyser.multXpPokemon?.(eu, agora, Hub.welcome.tiposBoost ?? []) ?? 1;
     }
 
-    // Dia Sazonal (automático do servidor ou simulado manualmente via tipoOverride)
     const tipoServidor = eu.diaSazonal?.tipo ?? null;
     const tipoDoDia = tipoOverride === 'NONE' ? null : (tipoOverride || tipoServidor);
     const escudo = !!tipoDoDia && (mod.sazonal?.escudoSazonal
@@ -372,8 +409,7 @@ return mapa;
       const total = especiesHunt.reduce((s, e) => s + e.pontos, 0);
       if (!total) continue;
 
-      // Dia Sazonal vale só nas hunts do Mapa (não se aplica na Outland)
-      const isOutland = h.area === 'outland' || h.regiao === 'outland';
+      const isOutland = h.area === 'outland' || h.regiao === 'outland' || String(h.slug ?? '').includes('outland');
       const tipoHunt = isOutland ? null : tipoDoDia;
       const multSazonal = (atq, def) => (tipoHunt && mod.sazonal?.multDanoSazonal ? mod.sazonal.multDanoSazonal(tipoHunt, atq, def) : 1);
 
@@ -455,13 +491,14 @@ return mapa;
             * (tiposAlvo.includes(a.type) ? 1.5 : 1) * ef(a.type, tiposPk[0], tiposPk[1]) * 0.925;
         });
         const invAlvo = (((2 * nivel / 5 + 2) * 30 * Math.max(1, atkS) / Math.max(1, pk.stats.def)) / 50 + 2)
-* 1.5 * ef(tiposAlvo[0], tiposPk[0], tiposPk[1]) * 0.925;
-const mediaAlvo = danosAlvo.length ? (danosAlvo.reduce((acc, x) => acc + x, 0) / danosAlvo.length) * 0.92 + invAlvo * 0.08 : invAlvo;
-dps += w * (mediaAlvo * multAlvo / 1.4);
-hitMax = Math.max(hitMax, (Math.max(invAlvo, ...danosAlvo) / 0.925) * multAlvo);
-xpKill += w * mod.recompensa.xpPorDerrota(h, nivel, alvo);
-ouroKill += w * mod.recompensa.ouroPorDerrotaHunt(h, nivel, alvo);
-}
+          * 1.5 * ef(tiposAlvo[0], tiposPk[0], tiposPk[1]) * 0.925;
+        const mediaAlvo = danosAlvo.length ? (danosAlvo.reduce((acc, x) => acc + x, 0) / danosAlvo.length) * 0.92 + invAlvo * 0.08 : invAlvo;
+                dps += w * (mediaAlvo * multAlvo / 1.4);
+        hitMax = Math.max(hitMax, (Math.max(invAlvo, ...danosAlvo) / 0.925) * multAlvo);
+        xpKill += w * mod.recompensa.xpPorDerrota(h, nivel, alvo);
+        ouroKill += w * mod.recompensa.ouroPorDerrotaHunt(h, nivel, alvo);
+      }
+
       if (inviavel || !Number.isFinite(ttk)) continue;
 
       const tempoMortoFn = (F) => {
@@ -505,7 +542,7 @@ ouroKill += w * mod.recompensa.ouroPorDerrotaHunt(h, nivel, alvo);
         slug: h.slug,
         nome: h.nome,
         nivel,
-        regiao: h.regiao ?? h.area ?? '',
+        regiao: formatarRegiaoHunt(h, espPrincipal),
         looktype: Number(espPrincipal?.looktype) || 0,
         xpH: Math.round(kphEf * xpKill * multXpPk),
         ouroH: Math.round(kphEf * ouroKill),
@@ -526,7 +563,7 @@ ouroKill += w * mod.recompensa.ouroPorDerrotaHunt(h, nivel, alvo);
     return {
       atualSlug: Hub.huntAtual,
       atual: atualObj,
-      topList: resultados.slice(0, 12),
+      topList: resultados.slice(0, 15),
       diaSazonal: {
         tipoServidor,
         tipoAplicado: tipoDoDia,

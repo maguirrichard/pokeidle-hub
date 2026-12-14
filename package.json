@@ -1,6 +1,6 @@
 {
   "name": "idle-hub",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Hub multi-contas e automações para PokeIdle",
   "main": "main.js",
   "scripts": {
@@ -15,6 +15,7 @@
       "preload.js",
       "render.js",
       "automations.js",
+      "ritmo.js",
       "index.html",
       "style.css",
       "icon.ico"
