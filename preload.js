@@ -266,21 +266,22 @@ const INJECTED_SCRIPT = `
   };
 
   function formatarRegiaoHunt(h, espPrincipal) {
-    const raw = String(h.regiao ?? h.area ?? h.region ?? '').trim().toLowerCase();
+    const raw = String(h.regiao ?? h.region ?? h.area ?? '').trim().toLowerCase();
     const slug = String(h.slug ?? '').toLowerCase();
-    const dex = Number(espPrincipal?.dex ?? espPrincipal?.pokeId ?? 0);
+    const nivel = Number(h.nivel ?? 0);
 
-    const mapaNomes = {
-      kanto: 'Kanto', johto: 'Johto', hoenn: 'Hoenn', sinnoh: 'Sinnoh',
-      unova: 'Unova', kalos: 'Kalos', alola: 'Alola', galar: 'Galar',
-      hisui: 'Hisui', paldea: 'Paldea', outland: 'Outland', orre: 'Orre',
-      sevii: 'Ilhas Sevii'
-    };
+    // 1. Outland (tem prioridade mesmo se area vier como 'kanto')
+    if (
+      raw === 'outland' ||
+      slug.includes('outland') ||
+      h.outland ||
+      /^(brave|tribal|ancient|war|furious|enigmatic|charged|magnetic|evil|freezing|psy|heavy|roll|milch|hard|brute|dark|trickmaster|banshee|enraged|taekwondo|magma|toxic)_/.test(slug)
+    ) {
+      return 'Outland';
+    }
 
-    if (raw && mapaNomes[raw]) return mapaNomes[raw];
-    if (raw) return raw.charAt(0).toUpperCase() + raw.slice(1);
-
-    if (slug.includes('outland') || h.outland) return 'Outland';
+    // 2. Sufixos explícitos no slug
+    if (slug.endsWith('_johto')) return 'Johto';
     if (slug.endsWith('_hoenn')) return 'Hoenn';
     if (slug.endsWith('_sinnoh')) return 'Sinnoh';
     if (slug.endsWith('_unova')) return 'Unova';
@@ -290,17 +291,41 @@ const INJECTED_SCRIPT = `
     if (slug.endsWith('_hisui')) return 'Hisui';
     if (slug.endsWith('_paldea')) return 'Paldea';
 
-    if (dex >= 1 && dex <= 151) return 'Kanto';
-    if (dex >= 152 && dex <= 251) return 'Johto';
-    if (dex >= 252 && dex <= 386) return 'Hoenn';
-    if (dex >= 387 && dex <= 493) return 'Sinnoh';
-    if (dex >= 494 && dex <= 649) return 'Unova';
-    if (dex >= 650 && dex <= 721) return 'Kalos';
-    if (dex >= 722 && dex <= 809) return 'Alola';
-    if (dex >= 810 && dex <= 905) return 'Galar / Hisui';
-    if (dex >= 906) return 'Paldea';
+    // 3. Desempate Kanto vs Johto (o servidor envia area: 'kanto' para ambos)
+    if (raw === 'kanto') {
+      return nivel >= 200 ? 'Johto' : 'Kanto';
+    }
 
-    return 'Mapa Geral';
+    // 4. Demais regiões enviadas pelo servidor
+    const mapaNomes = {
+      johto: 'Johto',
+      hoenn: 'Hoenn',
+      sinnoh: 'Sinnoh',
+      unova: 'Unova',
+      kalos: 'Kalos',
+      alola: 'Alola',
+      galar: 'Galar',
+      hisui: 'Hisui',
+      paldea: 'Paldea',
+      orre: 'Orre',
+      sevii: 'Ilhas Sevii'
+    };
+
+    if (raw && mapaNomes[raw]) return mapaNomes[raw];
+    if (raw) return raw.charAt(0).toUpperCase() + raw.slice(1);
+
+    // 5. Fallback por nível mínimo da aba do mapa
+    if (nivel >= 75000) return 'Paldea';
+    if (nivel >= 40000) return 'Galar';
+    if (nivel >= 25000) return 'Alola';
+    if (nivel >= 10000) return 'Kalos';
+    if (nivel >= 5000) return 'Unova';
+    if (nivel >= 1000) return 'Sinnoh';
+    if (nivel >= 500) return 'Hoenn';
+    if (nivel >= 200) return 'Johto';
+    if (nivel >= 150) return 'Outland';
+
+    return 'Kanto';
   }
 
   // 6. Simulador Oficial de Hunts
