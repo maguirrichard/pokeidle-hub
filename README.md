@@ -39,7 +39,7 @@ Caso queira modificar o projeto ou gerar seu próprio executável:
 
 ```bash
 # 1. Clone o repositório
-git clone https://github.com
+git clone https://github.com/maguirrichard/pokeidle-hub
 cd SEU_REPOSITORIO
 
 # 2. Instale as dependências
